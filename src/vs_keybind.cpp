@@ -312,24 +312,8 @@ std::string FormatKeybind(const PluginConfig& config)
     return ss.str();
 }
 
-bool IsHighlightGateOpen(const PluginConfig& config)
+bool ModifiersSatisfied(OIS::Keyboard* keyboard, const PluginConfig& config)
 {
-    if (config.highlightKeyCode == kKeyCodeUnbound)
-    {
-        return true;
-    }
-
-    if (key == 0 || key->keyboard == 0)
-    {
-        return false;
-    }
-
-    OIS::Keyboard* keyboard = key->keyboard;
-    if (!IsKeyDown(keyboard, config.highlightKeyCode))
-    {
-        return false;
-    }
-
     if (config.highlightKeyRequireCtrl && !IsModifierDown(keyboard, static_cast<int32_t>(OIS::KC_LCONTROL)))
     {
         return false;
@@ -346,6 +330,65 @@ bool IsHighlightGateOpen(const PluginConfig& config)
     }
 
     return true;
+}
+
+bool IsHighlightGateOpen(const PluginConfig& config)
+{
+    if (config.highlightKeyCode == kKeyCodeUnbound)
+    {
+        return true;
+    }
+
+    if (key == 0 || key->keyboard == 0)
+    {
+        return false;
+    }
+
+    OIS::Keyboard* keyboard = key->keyboard;
+    const bool primaryDown = IsKeyDown(keyboard, config.highlightKeyCode);
+    const bool modifiersOk = ModifiersSatisfied(keyboard, config);
+
+    // Safe to call more than once per frame. The rising edge is consumed on the
+    // first call, and later calls in that frame see the same latched result.
+    static bool initialized = false;
+    static bool toggleMode = false;
+    static int32_t keyCode = 0;
+    static bool requireCtrl = false;
+    static bool requireShift = false;
+    static bool requireAlt = false;
+    static bool primaryWasDown = false;
+    static bool latched = false;
+
+    const bool configChanged = !initialized
+        || toggleMode != config.highlightKeyToggle
+        || keyCode != config.highlightKeyCode
+        || requireCtrl != config.highlightKeyRequireCtrl
+        || requireShift != config.highlightKeyRequireShift
+        || requireAlt != config.highlightKeyRequireAlt;
+    if (configChanged)
+    {
+        initialized = true;
+        toggleMode = config.highlightKeyToggle;
+        keyCode = config.highlightKeyCode;
+        requireCtrl = config.highlightKeyRequireCtrl;
+        requireShift = config.highlightKeyRequireShift;
+        requireAlt = config.highlightKeyRequireAlt;
+        primaryWasDown = primaryDown;
+        latched = false;
+    }
+
+    if (!config.highlightKeyToggle)
+    {
+        primaryWasDown = primaryDown;
+        return primaryDown && modifiersOk;
+    }
+
+    if (primaryDown && !primaryWasDown && modifiersOk)
+    {
+        latched = !latched;
+    }
+    primaryWasDown = primaryDown;
+    return latched;
 }
 
 } // namespace vs_keybind

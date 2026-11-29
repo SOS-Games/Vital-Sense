@@ -5,6 +5,7 @@
   "highlight_key_require_ctrl": false,
   "highlight_key_require_shift": false,
   "highlight_key_require_alt": false,
+  "highlight_mode": "toggle",
   "enable_unconscious": true,
   "enable_recovery_coma": true,
   "enable_dying": true,

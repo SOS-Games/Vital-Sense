@@ -243,6 +243,7 @@ void ApplyDefaultConfig(PluginConfig& config)
     config.highlightKeyRequireCtrl = false;
     config.highlightKeyRequireShift = false;
     config.highlightKeyRequireAlt = false;
+    config.highlightKeyToggle = true;
     config.maxHighlightDistanceMeters = 3500;
     config.enableUnconsciousState = true;
     config.enableRecoveryComaState = true;
@@ -335,6 +336,7 @@ bool SaveConfigToFile(const std::string& configPath, const PluginConfig& config)
     WriteJsonBool(out, "highlight_key_require_ctrl", config.highlightKeyRequireCtrl, true);
     WriteJsonBool(out, "highlight_key_require_shift", config.highlightKeyRequireShift, true);
     WriteJsonBool(out, "highlight_key_require_alt", config.highlightKeyRequireAlt, true);
+    WriteJsonString(out, "highlight_mode", config.highlightKeyToggle ? "toggle" : "hold", true);
     WriteJsonUnsigned(out, "max_highlight_distance_m", config.maxHighlightDistanceMeters, true);
     WriteJsonBool(out, "enable_unconscious", config.enableUnconsciousState, true);
     WriteJsonBool(out, "enable_recovery_coma", config.enableRecoveryComaState, true);
@@ -418,31 +420,50 @@ bool SaveConfigToFile(const std::string& configPath, const PluginConfig& config)
 
     return static_cast<bool>(out);
 }
-} // namespace
 
-bool LoadConfigState(RuntimeStateView& state, const char* pluginName)
+std::string MakeDefaultsConfigPath(const std::string& settingsPath)
 {
-    ApplyDefaultConfig(state.config);
-
-    if (state.settingsPath.empty())
+    const std::string fileName = "mod-config.json";
+    const std::string defaultsName = "mod-config.defaults.json";
+    if (settingsPath.size() < fileName.size())
     {
-        vs_log::LogWarn(pluginName, "settings path is empty; using defaults");
+        return std::string();
+    }
+
+    const size_t pos = settingsPath.size() - fileName.size();
+    if (settingsPath.compare(pos, fileName.size(), fileName) != 0)
+    {
+        return std::string();
+    }
+
+    return settingsPath.substr(0, pos) + defaultsName;
+}
+
+bool ReadTextFile(const std::string& path, std::string* bodyOut)
+{
+    if (bodyOut == 0 || path.empty())
+    {
         return false;
     }
 
-    std::ifstream in(state.settingsPath.c_str(), std::ios::in | std::ios::binary);
+    std::ifstream in(path.c_str(), std::ios::in | std::ios::binary);
     if (!in)
     {
-        vs_log::LogWarn(pluginName, "mod-config.json not found; using defaults");
-        return true;
+        return false;
     }
 
-    const std::string body((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    *bodyOut = std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    return true;
+}
+} // namespace
+
+bool ApplyConfigDocument(RuntimeStateView& state, const char* pluginName, const std::string& body)
+{
     bool parsedEnabled = true;
     if (!vs_parse::ParseBoolFromJson(body, "enabled", &parsedEnabled))
     {
         vs_log::LogWarn(pluginName, "invalid/missing key \"enabled\"; using default");
-        return true;
+        return false;
     }
 
     state.config.enabled = parsedEnabled;
@@ -525,6 +546,24 @@ bool LoadConfigState(RuntimeStateView& state, const char* pluginName)
     if (vs_parse::ParseBoolFromJson(body, "highlight_key_require_alt", &parsedHighlightKeyRequireAlt))
     {
         state.config.highlightKeyRequireAlt = parsedHighlightKeyRequireAlt;
+    }
+
+    std::string parsedHighlightMode;
+    if (vs_parse::ParseStringFromJson(body, "highlight_mode", &parsedHighlightMode))
+    {
+        const std::string lowered = vs_parse::ToLowerAsciiCopy(vs_parse::TrimAscii(parsedHighlightMode));
+        if (lowered == "toggle")
+        {
+            state.config.highlightKeyToggle = true;
+        }
+        else if (lowered == "hold")
+        {
+            state.config.highlightKeyToggle = false;
+        }
+        else
+        {
+            vs_log::LogWarn(pluginName, "highlight_mode invalid; expected toggle|hold; using default");
+        }
     }
 
     bool parsedShowIcons = true;
@@ -1256,6 +1295,38 @@ bool LoadConfigState(RuntimeStateView& state, const char* pluginName)
         }
     }
 
+    return true;
+}
+
+bool LoadConfigState(RuntimeStateView& state, const char* pluginName)
+{
+    ApplyDefaultConfig(state.config);
+
+    if (state.settingsPath.empty())
+    {
+        vs_log::LogWarn(pluginName, "settings path is empty; using defaults");
+        return false;
+    }
+
+    std::string defaultsBody;
+    std::string userBody;
+    const std::string defaultsPath = MakeDefaultsConfigPath(state.settingsPath);
+    const bool haveDefaults = !defaultsPath.empty() && ReadTextFile(defaultsPath, &defaultsBody);
+    const bool haveUser = ReadTextFile(state.settingsPath, &userBody);
+    if (!haveDefaults && !haveUser)
+    {
+        vs_log::LogWarn(pluginName, "mod-config.json not found; using defaults");
+        return true;
+    }
+
+    if (haveDefaults)
+    {
+        ApplyConfigDocument(state, pluginName, defaultsBody);
+    }
+    if (haveUser)
+    {
+        ApplyConfigDocument(state, pluginName, userBody);
+    }
     return true;
 }
 

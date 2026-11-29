@@ -121,6 +121,7 @@ __declspec(dllexport) void startPlugin()
     info << "loaded (enabled=" << (config.enabled ? "true" : "false")
          << ", update_interval_ms=" << config.updateIntervalMs
          << ", highlight_key=" << vs_keybind::FormatKeybind(config)
+         << ", highlight_mode=" << (config.highlightKeyToggle ? "toggle" : "hold")
          << ", show_icons=" << (config.showMarkerIcons ? "true" : "false")
          << ", show_text=" << (config.showMarkerText ? "true" : "false")
          << ", show_bounty_symbol=" << (config.showBountySymbol ? "true" : "false")

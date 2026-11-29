@@ -20,8 +20,11 @@
 #include <kenshi/GameWorld.h>
 #include <kenshi/Globals.h>
 #include <kenshi/PlayerInterface.h>
+#include <mygui/MyGUI_Exception.h>
 #include <mygui/MyGUI_Gui.h>
 #include <mygui/MyGUI_ImageBox.h>
+#include <ogre/OgreException.h>
+#include <ogre/OgreResourceGroupManager.h>
 
 #include <Windows.h>
 
@@ -90,7 +93,13 @@ std::vector<CircleWidget> gWidgets;
 std::vector<CircleDrawItem> gDrawItems;
 unsigned int gWidgetSerial = 0;
 bool gOverlayLive = false;
-bool gTextureFailureWarned = false;
+DWORD gTextureAttemptNotBeforeMs = 0;
+DWORD gTextureFailureLogMs = 0;
+int gTextureReadyLoggedStyle = -1;
+std::string gResolvedFilledName;
+std::string gResolvedRingName;
+const DWORD kTextureRetryMs = 500;
+const DWORD kTextureFailureLogIntervalMs = 2000;
 bool gDiagEnabled = false;
 DWORD gDiagLastLogMs = 0;
 unsigned int gDiagSeen = 0;
@@ -599,6 +608,106 @@ void HideAllWidgets()
     }
 }
 
+std::string DescribeTextureGroups(const std::string& name)
+{
+    std::string found;
+    try
+    {
+        Ogre::ResourceGroupManager& manager = Ogre::ResourceGroupManager::getSingleton();
+        const char* groups[2];
+        groups[0] = "GUI";
+        groups[1] = "General";
+        for (int i = 0; i < 2; ++i)
+        {
+            bool exists = false;
+            try
+            {
+                exists = manager.resourceExists(groups[i], name);
+            }
+            catch (...)
+            {
+                exists = false;
+            }
+
+            if (!exists)
+            {
+                continue;
+            }
+
+            if (!found.empty())
+            {
+                found += ",";
+            }
+            found += groups[i];
+        }
+    }
+    catch (const std::exception& ex)
+    {
+        const char* what = ex.what();
+        return std::string("lookup failed: ") + (what ? what : "std::exception");
+    }
+    catch (...)
+    {
+        return "lookup failed";
+    }
+
+    if (found.empty())
+    {
+        return "none";
+    }
+    return found;
+}
+
+void AppendTextureFailure(std::string* failures, const std::string& name, const std::string& error)
+{
+    if (failures == 0)
+    {
+        return;
+    }
+
+    if (!failures->empty())
+    {
+        *failures += "; ";
+    }
+
+    *failures += "name='";
+    *failures += name;
+    *failures += "' group=";
+    *failures += DescribeTextureGroups(name);
+    *failures += " error=";
+    *failures += error;
+}
+
+void LogTextureFailures(const char* pluginName, const std::string& failures)
+{
+    const DWORD nowMs = GetTickCount();
+    if (gTextureFailureLogMs != 0 && (nowMs - gTextureFailureLogMs) < kTextureFailureLogIntervalMs)
+    {
+        return;
+    }
+
+    gTextureFailureLogMs = nowMs;
+    const std::string plugin = (pluginName && pluginName[0] != '\0') ? pluginName : "Vital-Sense";
+    vs_log::LogWarn(plugin.c_str(), std::string("relation circle texture failed; retrying. ") + failures);
+}
+
+void LogTextureReady(const char* pluginName, bool filled, const std::string& name)
+{
+    const int style = filled ? 1 : 0;
+    if (gTextureReadyLoggedStyle == style)
+    {
+        return;
+    }
+
+    gTextureReadyLoggedStyle = style;
+    const std::string plugin = (pluginName && pluginName[0] != '\0') ? pluginName : "Vital-Sense";
+    std::stringstream line;
+    line << "relation circle texture ready name='" << name
+         << "' group=" << DescribeTextureGroups(name)
+         << " style=" << (filled ? "filled" : "ring");
+    vs_log::LogInfo(plugin.c_str(), line.str());
+}
+
 bool ApplyCircleTexture(CircleWidget& widget, const char* pluginName, bool filled)
 {
     if (!widget.icon)
@@ -608,51 +717,103 @@ bool ApplyCircleTexture(CircleWidget& widget, const char* pluginName, bool fille
 
     const char* fileName = filled ? kFilledTextureFile : kRingTextureFile;
     const std::string plugin = (pluginName && pluginName[0] != '\0') ? pluginName : "Vital-Sense";
-    std::string candidates[2];
-    candidates[0] = std::string("mods/") + plugin + "/gui/gfx/" + fileName;
-    candidates[1] = std::string("gui/gfx/") + fileName;
-
-    for (int i = 0; i < 2; ++i)
+    std::string& resolvedName = filled ? gResolvedFilledName : gResolvedRingName;
+    const bool usedCachedName = !resolvedName.empty();
+    std::vector<std::string> candidates;
+    if (usedCachedName)
     {
+        candidates.push_back(resolvedName);
+    }
+    else
+    {
+        vs_marker_render::CollectIconTextureCandidates(plugin.c_str(), fileName, &candidates);
+    }
+
+    std::string failures;
+    for (size_t i = 0; i < candidates.size(); ++i)
+    {
+        const std::string& candidate = candidates[i];
+        std::string error;
         bool applied = false;
         try
         {
-            widget.icon->setImageTexture(candidates[i]);
+            widget.icon->setImageTexture(candidate);
             applied = true;
+        }
+        catch (const Ogre::Exception& ex)
+        {
+            error = ex.getFullDescription().c_str();
+        }
+        catch (const MyGUI::Exception& ex)
+        {
+            error = ex.getFullDescription();
+        }
+        catch (const std::exception& ex)
+        {
+            const char* what = ex.what();
+            error = what ? what : "std::exception";
         }
         catch (...)
         {
-            applied = false;
+            error = "unknown exception";
         }
 
         if (!applied)
         {
+            AppendTextureFailure(&failures, candidate, error.empty() ? "setImageTexture failed" : error);
             continue;
         }
 
         try
         {
             const MyGUI::IntSize imageSize = widget.icon->getImageSize();
-            if (imageSize.width > 0 && imageSize.height > 0)
+            if (imageSize.width > 0 && imageSize.height > 0 && imageSize.width <= 512 && imageSize.height <= 512)
             {
                 widget.icon->setImageCoord(MyGUI::IntCoord(0, 0, imageSize.width, imageSize.height));
                 widget.icon->setImageTile(MyGUI::IntSize(imageSize.width, imageSize.height));
                 widget.textureReady = true;
                 widget.textureFilled = filled;
+                resolvedName = candidate;
+                LogTextureReady(pluginName, filled, candidate);
                 return true;
             }
+
+            std::stringstream sizeError;
+            sizeError << "image size " << imageSize.width << "x" << imageSize.height;
+            error = sizeError.str();
+        }
+        catch (const Ogre::Exception& ex)
+        {
+            error = ex.getFullDescription().c_str();
+        }
+        catch (const MyGUI::Exception& ex)
+        {
+            error = ex.getFullDescription();
+        }
+        catch (const std::exception& ex)
+        {
+            const char* what = ex.what();
+            error = what ? what : "std::exception";
         }
         catch (...)
         {
+            error = "image size probe failed";
         }
+
+        AppendTextureFailure(&failures, candidate, error.empty() ? "image size probe failed" : error);
     }
 
     widget.textureReady = false;
-    if (!gTextureFailureWarned)
+    if (usedCachedName)
     {
-        gTextureFailureWarned = true;
-        vs_log::LogWarn(plugin.c_str(), "relation circle texture failed to load; circles may be invisible");
+        resolvedName.clear();
+        return ApplyCircleTexture(widget, pluginName, filled);
     }
+    if (failures.empty())
+    {
+        failures = "no texture names to try";
+    }
+    LogTextureFailures(plugin.c_str(), failures);
     return false;
 }
 
@@ -839,6 +1000,11 @@ void DrawCircles(RuntimeStateView& state, const char* pluginName)
 {
     const int sizePx = static_cast<int>(state.config.relationCircleSizePx);
     const size_t drawableCount = gDrawItems.size() < gWidgets.size() ? gDrawItems.size() : gWidgets.size();
+    const DWORD nowMs = GetTickCount();
+    const bool textureAttemptAllowed = gTextureAttemptNotBeforeMs == 0
+        || (nowMs - gTextureAttemptNotBeforeMs) >= kTextureRetryMs;
+    bool anyTextureFailed = false;
+    bool textureSearchFailedThisFrame = false;
     for (size_t i = 0; i < drawableCount; ++i)
     {
         float pixelX = 0.0f;
@@ -870,11 +1036,32 @@ void DrawCircles(RuntimeStateView& state, const char* pluginName)
         CircleWidget& widget = gWidgets[i];
         if (!widget.textureReady || widget.textureFilled != state.config.relationCircleFilled)
         {
-            ApplyCircleTexture(widget, pluginName, state.config.relationCircleFilled);
+            if (!textureAttemptAllowed || textureSearchFailedThisFrame)
+            {
+                HideWidget(widget);
+                continue;
+            }
+
+            if (!ApplyCircleTexture(widget, pluginName, state.config.relationCircleFilled))
+            {
+                anyTextureFailed = true;
+                textureSearchFailedThisFrame = true;
+                HideWidget(widget);
+                continue;
+            }
         }
         ApplyWidgetColour(widget, gDrawItems[i].colour);
         ApplyWidgetPosition(widget, left, top, sizePx);
         ShowWidget(widget);
+    }
+
+    if (anyTextureFailed)
+    {
+        gTextureAttemptNotBeforeMs = nowMs;
+    }
+    else if (textureAttemptAllowed)
+    {
+        gTextureAttemptNotBeforeMs = 0;
     }
 
     for (size_t i = drawableCount; i < gWidgets.size(); ++i)
