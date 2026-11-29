@@ -148,6 +148,81 @@ void WriteJsonColour(std::ofstream& out, const char* keyName, const MyGUI::Colou
     WriteJsonString(out, keyName, BuildColourHexString(value), trailingComma);
 }
 
+void AssignBoolIfPresent(const std::string& body, const char* keyName, bool* field)
+{
+    bool parsed = false;
+    if (field && vs_parse::ParseBoolFromJson(body, keyName, &parsed))
+    {
+        *field = parsed;
+    }
+}
+
+void AssignColourIfPresent(const std::string& body, const char* keyName, const char* pluginName, MyGUI::Colour* field)
+{
+    if (!field)
+    {
+        return;
+    }
+
+    std::string rawValue;
+    if (!vs_parse::ParseStringFromJson(body, keyName, &rawValue))
+    {
+        return;
+    }
+
+    MyGUI::Colour parsed = *field;
+    if (vs_parse::TryParseColourHex(rawValue, &parsed))
+    {
+        *field = parsed;
+        return;
+    }
+
+    std::stringstream warning;
+    warning << keyName << " invalid; expected #RRGGBB or #RRGGBBAA; using default";
+    vs_log::LogWarn(pluginName, warning.str());
+}
+
+bool ParseUnsignedFromJsonSafe(const std::string& body, const char* keyName, DWORD* valueOut);
+
+void AssignClampedUnsignedIfPresent(
+    const std::string& body,
+    const char* keyName,
+    const char* pluginName,
+    DWORD* field,
+    DWORD minValue,
+    DWORD maxValue)
+{
+    if (!field)
+    {
+        return;
+    }
+
+    DWORD parsed = 0;
+    if (!ParseUnsignedFromJsonSafe(body, keyName, &parsed))
+    {
+        return;
+    }
+
+    if (parsed < minValue)
+    {
+        *field = minValue;
+        std::stringstream warning;
+        warning << keyName << " too low; clamped to " << minValue;
+        vs_log::LogWarn(pluginName, warning.str());
+        return;
+    }
+    if (parsed > maxValue)
+    {
+        *field = maxValue;
+        std::stringstream warning;
+        warning << keyName << " too high; clamped to " << maxValue;
+        vs_log::LogWarn(pluginName, warning.str());
+        return;
+    }
+
+    *field = parsed;
+}
+
 bool ParseUnsignedFromJsonSafe(const std::string& body, const char* keyName, DWORD* valueOut)
 {
     try
@@ -225,6 +300,24 @@ void ApplyDefaultConfig(PluginConfig& config)
     config.bountyTierEliteColour = MyGUI::Colour(1.000000f, 0.541176f, 0.168627f, 0.980392f);
     config.bountyTierLegendaryColour = MyGUI::Colour(0.878431f, 0.192157f, 0.192157f, 1.000000f);
     config.bountySymbolLiveAnchorYOffsetCm = kDefaultBountySymbolLiveAnchorYOffsetCm;
+    config.showRelationCircles = true;
+    config.showRelationCircleSquad = true;
+    config.showRelationCircleEnemy = true;
+    config.showRelationCircleAlly = true;
+    config.showRelationCircleNeutral = true;
+    config.showRelationCircleDiplomat = true;
+    config.relationCircleNeutralUseGradient = true;
+    config.relationCircleFilled = true;
+    config.relationCircleSquadColour = MyGUI::Colour(0.0f, 0.0f, 1.0f, 1.0f);
+    config.relationCircleEnemyColour = MyGUI::Colour(1.0f, 0.0f, 0.0f, 1.0f);
+    config.relationCircleAllyColour = MyGUI::Colour(0.0f, 1.0f, 0.0f, 1.0f);
+    config.relationCircleDiplomatColour = MyGUI::Colour(170.0f / 255.0f, 51.0f / 255.0f, 1.0f, 1.0f);
+    config.relationCircleNeutralLowColour = MyGUI::Colour(1.0f, 0.0f, 0.0f, 1.0f);
+    config.relationCircleNeutralZeroColour = MyGUI::Colour(1.0f, 1.0f, 0.0f, 1.0f);
+    config.relationCircleNeutralHighColour = MyGUI::Colour(0.0f, 1.0f, 0.0f, 1.0f);
+    config.relationCircleNeutralFlatColour = MyGUI::Colour(1.0f, 1.0f, 0.0f, 1.0f);
+    config.relationCircleSizePx = 22;
+    config.relationCircleYOffsetCm = 260;
 }
 
 bool SaveConfigToFile(const std::string& configPath, const PluginConfig& config)
@@ -302,7 +395,25 @@ bool SaveConfigToFile(const std::string& configPath, const PluginConfig& config)
     WriteJsonString(out, "playing_dead_icon_texture", config.customPlayingDeadIconTexture, true);
     WriteJsonUnsigned(out, "playing_dead_icon_size_px", config.customPlayingDeadIconSizePx, true);
     WriteJsonString(out, "dead_icon_texture", config.customDeadIconTexture, true);
-    WriteJsonUnsigned(out, "dead_icon_size_px", config.customDeadIconSizePx, false);
+    WriteJsonUnsigned(out, "dead_icon_size_px", config.customDeadIconSizePx, true);
+    WriteJsonBool(out, "show_relation_circles", config.showRelationCircles, true);
+    WriteJsonBool(out, "show_relation_circle_squad", config.showRelationCircleSquad, true);
+    WriteJsonBool(out, "show_relation_circle_enemy", config.showRelationCircleEnemy, true);
+    WriteJsonBool(out, "show_relation_circle_ally", config.showRelationCircleAlly, true);
+    WriteJsonBool(out, "show_relation_circle_neutral", config.showRelationCircleNeutral, true);
+    WriteJsonBool(out, "show_relation_circle_diplomat", config.showRelationCircleDiplomat, true);
+    WriteJsonBool(out, "relation_circle_neutral_use_gradient", config.relationCircleNeutralUseGradient, true);
+    WriteJsonString(out, "relation_circle_style", config.relationCircleFilled ? "filled" : "ring", true);
+    WriteJsonUnsigned(out, "relation_circle_size_px", config.relationCircleSizePx, true);
+    WriteJsonUnsigned(out, "relation_circle_y_offset_cm", config.relationCircleYOffsetCm, true);
+    WriteJsonColour(out, "relation_circle_squad_color_hex", config.relationCircleSquadColour, true);
+    WriteJsonColour(out, "relation_circle_enemy_color_hex", config.relationCircleEnemyColour, true);
+    WriteJsonColour(out, "relation_circle_ally_color_hex", config.relationCircleAllyColour, true);
+    WriteJsonColour(out, "relation_circle_diplomat_color_hex", config.relationCircleDiplomatColour, true);
+    WriteJsonColour(out, "relation_circle_neutral_low_color_hex", config.relationCircleNeutralLowColour, true);
+    WriteJsonColour(out, "relation_circle_neutral_zero_color_hex", config.relationCircleNeutralZeroColour, true);
+    WriteJsonColour(out, "relation_circle_neutral_high_color_hex", config.relationCircleNeutralHighColour, true);
+    WriteJsonColour(out, "relation_circle_neutral_color_hex", config.relationCircleNeutralFlatColour, false);
     out << "}\n";
 
     return static_cast<bool>(out);
@@ -1107,6 +1218,42 @@ bool LoadConfigState(RuntimeStateView& state, const char* pluginName)
         iconInfo << "custom DE icon configured texture=" << state.config.customDeadIconTexture
                  << " size=" << state.config.customDeadIconSizePx;
         vs_log::LogInfo(pluginName, iconInfo.str());
+    }
+
+    AssignBoolIfPresent(body, "show_relation_circles", &state.config.showRelationCircles);
+    AssignBoolIfPresent(body, "show_relation_circle_squad", &state.config.showRelationCircleSquad);
+    AssignBoolIfPresent(body, "show_relation_circle_enemy", &state.config.showRelationCircleEnemy);
+    AssignBoolIfPresent(body, "show_relation_circle_ally", &state.config.showRelationCircleAlly);
+    AssignBoolIfPresent(body, "show_relation_circle_neutral", &state.config.showRelationCircleNeutral);
+    AssignBoolIfPresent(body, "show_relation_circle_diplomat", &state.config.showRelationCircleDiplomat);
+    AssignBoolIfPresent(body, "relation_circle_neutral_use_gradient", &state.config.relationCircleNeutralUseGradient);
+    AssignClampedUnsignedIfPresent(body, "relation_circle_size_px", pluginName, &state.config.relationCircleSizePx, 8, 128);
+    AssignClampedUnsignedIfPresent(body, "relation_circle_y_offset_cm", pluginName, &state.config.relationCircleYOffsetCm, 0, 20000);
+    AssignColourIfPresent(body, "relation_circle_squad_color_hex", pluginName, &state.config.relationCircleSquadColour);
+    AssignColourIfPresent(body, "relation_circle_enemy_color_hex", pluginName, &state.config.relationCircleEnemyColour);
+    AssignColourIfPresent(body, "relation_circle_ally_color_hex", pluginName, &state.config.relationCircleAllyColour);
+    AssignColourIfPresent(body, "relation_circle_diplomat_color_hex", pluginName, &state.config.relationCircleDiplomatColour);
+    AssignColourIfPresent(body, "relation_circle_neutral_low_color_hex", pluginName, &state.config.relationCircleNeutralLowColour);
+    AssignColourIfPresent(body, "relation_circle_neutral_zero_color_hex", pluginName, &state.config.relationCircleNeutralZeroColour);
+    AssignColourIfPresent(body, "relation_circle_neutral_high_color_hex", pluginName, &state.config.relationCircleNeutralHighColour);
+    AssignColourIfPresent(body, "relation_circle_neutral_color_hex", pluginName, &state.config.relationCircleNeutralFlatColour);
+
+    std::string parsedRelationCircleStyle;
+    if (vs_parse::ParseStringFromJson(body, "relation_circle_style", &parsedRelationCircleStyle))
+    {
+        const std::string lowered = vs_parse::ToLowerAsciiCopy(vs_parse::TrimAscii(parsedRelationCircleStyle));
+        if (lowered == "filled")
+        {
+            state.config.relationCircleFilled = true;
+        }
+        else if (lowered == "ring")
+        {
+            state.config.relationCircleFilled = false;
+        }
+        else
+        {
+            vs_log::LogWarn(pluginName, "relation_circle_style invalid; expected filled|ring; using default");
+        }
     }
 
     return true;

@@ -11,6 +11,7 @@
 #include "src/vs_keybind.h"
 #include "src/vs_marker_render.h"
 #include "src/vs_parse.h"
+#include "src/vs_relation_circle.h"
 #include "src/vs_probe.h"
 #include "src/vs_runtime_state.h"
 #include "src/vs_mod_hub.h"
@@ -74,6 +75,8 @@ void PlayerInterface_updateUT_hook(PlayerInterface* thisptr)
             vs_marker_render::TickKoMarkerRender(state, kPluginName);
         }
     }
+
+    vs_relation_circle::TickRelationCircles(state, kPluginName);
 }
 
 void GameWorld_mainLoopGPUSensitiveStuff_hook(GameWorld* thisptr, float time)
@@ -131,6 +134,7 @@ __declspec(dllexport) void startPlugin()
          << ", ally_color_hex=" << vs_parse::ColourToHexRgb(config.allyMarkerColour)
          << ", squad_color_hex=" << vs_parse::ColourToHexRgb(config.squadMarkerColour)
          << ", max_highlight_distance_m=" << config.maxHighlightDistanceMeters
+         << ", show_relation_circles=" << (config.showRelationCircles ? "true" : "false")
          << ")";
     vs_log::LogInfo(kPluginName, info.str());
 
