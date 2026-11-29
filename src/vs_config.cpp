@@ -4,6 +4,7 @@
 #include "vs_log.h"
 #include "vs_parse.h"
 
+#include <cctype>
 #include <fstream>
 #include <ostream>
 #include <sstream>
@@ -96,6 +97,17 @@ void WriteJsonUnsigned(std::ofstream& out, const char* keyName, DWORD value, boo
 {
     WriteJsonKey(out, keyName);
     out << value;
+    WriteJsonLineEnd(out, trailingComma);
+}
+
+void WriteJsonFloat(std::ofstream& out, const char* keyName, float value, bool trailingComma)
+{
+    std::stringstream formatted;
+    formatted.setf(std::ios::fixed, std::ios::floatfield);
+    formatted.precision(2);
+    formatted << value;
+    WriteJsonKey(out, keyName);
+    out << formatted.str();
     WriteJsonLineEnd(out, trailingComma);
 }
 
@@ -223,6 +235,104 @@ void AssignClampedUnsignedIfPresent(
     *field = parsed;
 }
 
+bool ParseJsonFloat(const std::string& body, const char* keyName, float* valueOut)
+{
+    if (!keyName || !valueOut)
+    {
+        return false;
+    }
+
+    const std::string key = std::string("\"") + keyName + "\"";
+    const size_t keyPos = body.find(key);
+    if (keyPos == std::string::npos)
+    {
+        return false;
+    }
+
+    size_t pos = keyPos + key.size();
+    vs_parse::SkipWhitespace(body, &pos);
+    if (pos >= body.size() || body[pos] != ':')
+    {
+        return false;
+    }
+
+    ++pos;
+    vs_parse::SkipWhitespace(body, &pos);
+    if (pos >= body.size())
+    {
+        return false;
+    }
+
+    size_t end = pos;
+    if (body[end] == '+' || body[end] == '-')
+    {
+        ++end;
+    }
+    bool sawDigit = false;
+    bool sawDot = false;
+    while (end < body.size())
+    {
+        const unsigned char ch = static_cast<unsigned char>(body[end]);
+        if (std::isdigit(ch) != 0)
+        {
+            sawDigit = true;
+            ++end;
+            continue;
+        }
+        if (body[end] == '.' && !sawDot)
+        {
+            sawDot = true;
+            ++end;
+            continue;
+        }
+        break;
+    }
+    if (!sawDigit || end == pos)
+    {
+        return false;
+    }
+
+    std::stringstream numeric(body.substr(pos, end - pos));
+    float parsed = 0.0f;
+    numeric >> parsed;
+    if (numeric.fail())
+    {
+        return false;
+    }
+
+    *valueOut = parsed;
+    return true;
+}
+
+void AssignClampedOpacityIfPresent(const std::string& body, const char* keyName, const char* pluginName, float* field)
+{
+    if (!field)
+    {
+        return;
+    }
+
+    float parsed = 0.0f;
+    if (!ParseJsonFloat(body, keyName, &parsed))
+    {
+        return;
+    }
+
+    if (parsed < 0.0f)
+    {
+        *field = 0.0f;
+        vs_log::LogWarn(pluginName, std::string(keyName) + " too low; clamped to 0.0");
+        return;
+    }
+    if (parsed > 1.0f)
+    {
+        *field = 1.0f;
+        vs_log::LogWarn(pluginName, std::string(keyName) + " too high; clamped to 1.0");
+        return;
+    }
+
+    *field = parsed;
+}
+
 bool ParseUnsignedFromJsonSafe(const std::string& body, const char* keyName, DWORD* valueOut)
 {
     try
@@ -317,8 +427,9 @@ void ApplyDefaultConfig(PluginConfig& config)
     config.relationCircleNeutralZeroColour = MyGUI::Colour(1.0f, 1.0f, 0.0f, 1.0f);
     config.relationCircleNeutralHighColour = MyGUI::Colour(0.0f, 1.0f, 0.0f, 1.0f);
     config.relationCircleNeutralFlatColour = MyGUI::Colour(1.0f, 1.0f, 0.0f, 1.0f);
-    config.relationCircleSizePx = 22;
+    config.relationCircleSizePx = 13;
     config.relationCircleYOffsetCm = 260;
+    config.relationCircleOpacity = 0.7f;
 }
 
 bool SaveConfigToFile(const std::string& configPath, const PluginConfig& config)
@@ -406,7 +517,8 @@ bool SaveConfigToFile(const std::string& configPath, const PluginConfig& config)
     WriteJsonBool(out, "show_relation_circle_diplomat", config.showRelationCircleDiplomat, true);
     WriteJsonBool(out, "relation_circle_neutral_use_gradient", config.relationCircleNeutralUseGradient, true);
     WriteJsonString(out, "relation_circle_style", config.relationCircleFilled ? "filled" : "ring", true);
-    WriteJsonUnsigned(out, "relation_circle_size_px", config.relationCircleSizePx, true);
+    WriteJsonUnsigned(out, "relation_circle_size", config.relationCircleSizePx, true);
+    WriteJsonFloat(out, "relation_circle_opacity", config.relationCircleOpacity, true);
     WriteJsonUnsigned(out, "relation_circle_y_offset_cm", config.relationCircleYOffsetCm, true);
     WriteJsonColour(out, "relation_circle_squad_color_hex", config.relationCircleSquadColour, true);
     WriteJsonColour(out, "relation_circle_enemy_color_hex", config.relationCircleEnemyColour, true);
@@ -1267,6 +1379,8 @@ bool ApplyConfigDocument(RuntimeStateView& state, const char* pluginName, const 
     AssignBoolIfPresent(body, "show_relation_circle_diplomat", &state.config.showRelationCircleDiplomat);
     AssignBoolIfPresent(body, "relation_circle_neutral_use_gradient", &state.config.relationCircleNeutralUseGradient);
     AssignClampedUnsignedIfPresent(body, "relation_circle_size_px", pluginName, &state.config.relationCircleSizePx, 8, 128);
+    AssignClampedUnsignedIfPresent(body, "relation_circle_size", pluginName, &state.config.relationCircleSizePx, 8, 128);
+    AssignClampedOpacityIfPresent(body, "relation_circle_opacity", pluginName, &state.config.relationCircleOpacity);
     AssignClampedUnsignedIfPresent(body, "relation_circle_y_offset_cm", pluginName, &state.config.relationCircleYOffsetCm, 0, 20000);
     AssignColourIfPresent(body, "relation_circle_squad_color_hex", pluginName, &state.config.relationCircleSquadColour);
     AssignColourIfPresent(body, "relation_circle_enemy_color_hex", pluginName, &state.config.relationCircleEnemyColour);
