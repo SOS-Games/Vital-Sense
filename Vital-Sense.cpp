@@ -136,7 +136,16 @@ __declspec(dllexport) void startPlugin()
          << ", squad_color_hex=" << vs_parse::ColourToHexRgb(config.squadMarkerColour)
          << ", max_highlight_distance_m=" << config.maxHighlightDistanceMeters
          << ", show_relation_circles=" << (config.showRelationCircles ? "true" : "false")
-         << ")";
+         << ", relation_circle_size=" << config.relationCircleSizePx
+         << ", relation_circle_opacity=";
+    {
+        std::stringstream opacityText;
+        opacityText.setf(std::ios::fixed, std::ios::floatfield);
+        opacityText.precision(2);
+        opacityText << config.relationCircleOpacity;
+        info << opacityText.str();
+    }
+    info << ")";
     vs_log::LogInfo(kPluginName, info.str());
 
     state.koTargetCache.reserve(128);

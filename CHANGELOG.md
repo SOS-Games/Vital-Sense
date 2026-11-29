@@ -2,6 +2,14 @@
 
 All notable changes to Vital-Sense will be documented in this file.
 
+## [0.2.6] - 2026-11-29
+### Changed
+- Relation circles default to 13 px, about 60% of the previous size, and 70% opacity.
+- Relation circles are created on the MyGUI `Back` layer so Kenshi's windows paint over them, and a circle is hidden when its center hits a visible game widget.
+
+### Added
+- `relation_circle_size` and `relation_circle_opacity` in the config files, the Mod Hub, and the startup log.
+
 ## [0.2.5] - 2026-11-29
 ### Fixed
 - Relation circles load their textures with the same names as the KO icons, including the bare filename in the GUI resource group, and retry if the texture is not ready yet.

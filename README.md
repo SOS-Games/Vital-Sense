@@ -101,7 +101,8 @@ Current keys:
 - `show_relation_circle_squad`, `show_relation_circle_enemy`, `show_relation_circle_ally`, `show_relation_circle_neutral`, `show_relation_circle_diplomat` (bool, default `true`): per-category toggles.
 - `relation_circle_neutral_use_gradient` (bool, default `true`): color neutrals from the low color at relation -100, through the zero color at 0, to the high color at +100. Turn off to use `relation_circle_neutral_color_hex` for every neutral.
 - `relation_circle_style` (string): `filled` or `ring`. Default `filled`.
-- `relation_circle_size_px` (number, default `22`, range 8-128): circle size in pixels.
+- `relation_circle_size` (number, default `13`, range 8-128): circle size in pixels, about 60% of the previous 22 px default. An older `relation_circle_size_px` value is still read when `relation_circle_size` is absent.
+- `relation_circle_opacity` (number, default `0.70`, range 0.0-1.0): circle opacity. Mod Hub edits this as a percent from 0 to 100.
 - `relation_circle_y_offset_cm` (number, default `260`, range 0-20000): height above the character origin. The KO head anchor is about 200 cm, so 260 cm sits just above it.
 - `relation_circle_squad_color_hex` (default `#0000FF`), `relation_circle_enemy_color_hex` (default `#FF0000`), `relation_circle_ally_color_hex` (default `#00FF00`), `relation_circle_diplomat_color_hex` (default `#AA33FF`): category colors, `#RRGGBB` or `#RRGGBBAA`.
 - `relation_circle_neutral_low_color_hex` (default `#FF0000`), `relation_circle_neutral_zero_color_hex` (default `#FFFF00`), `relation_circle_neutral_high_color_hex` (default `#00FF00`): gradient endpoints.

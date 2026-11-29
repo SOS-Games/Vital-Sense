@@ -85,8 +85,9 @@ PluginConfig g_config = {
     MyGUI::Colour(1.0f, 1.0f, 0.0f, 1.0f),
     MyGUI::Colour(0.0f, 1.0f, 0.0f, 1.0f),
     MyGUI::Colour(1.0f, 1.0f, 0.0f, 1.0f),
-    22,
-    260
+    13,
+    260,
+    0.7f
 };
 std::string g_settingsPath;
 DWORD g_lastProbeTickMs = 0;

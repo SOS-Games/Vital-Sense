@@ -106,6 +106,8 @@ EMC_Result __cdecl GetRelationCircleStyleValue(void* user_data, int32_t* out_val
 EMC_Result __cdecl SetRelationCircleStyleValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
 EMC_Result __cdecl GetHighlightModeValue(void* user_data, int32_t* out_value);
 EMC_Result __cdecl SetHighlightModeValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
+EMC_Result __cdecl GetRelationCircleOpacityValue(void* user_data, int32_t* out_value);
+EMC_Result __cdecl SetRelationCircleOpacityValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
 EMC_Result __cdecl RegisterModHubSettings(const EMC_HubApiV1* api, void* user_data);
 
 emc::ModHubClient g_modHubClient;
@@ -375,7 +377,7 @@ HubBoolSettingDescriptor g_relationCircleBoolSettingDescriptors[] = {
 };
 
 HubIntSettingDescriptor g_relationCircleIntSettingDescriptors[] = {
-    { "relation_circle_size_px", "Circle size", "Pixel size of each relation circle", &PluginConfig::relationCircleSizePx, 8, 128, 1 },
+    { "relation_circle_size", "Circle size", "Pixel size of each relation circle. Default 13.", &PluginConfig::relationCircleSizePx, 8, 128, 1 },
     { "relation_circle_y_offset_cm", "Circle height offset", "Vertical offset above the character origin, in centimeters", &PluginConfig::relationCircleYOffsetCm, 0, 20000, 10 }
 };
 
@@ -412,6 +414,7 @@ enum
         + kHubBountyIntSettingCount + kHubColorSettingCount
         + kHubRelationCircleBoolSettingCount + kHubRelationCircleIntSettingCount
         + kHubRelationCircleColorSettingCount
+        + 1
 };
 
 EMC_BoolSettingDefV1 g_boolSettingDefs[kHubBoolSettingCount];
@@ -435,6 +438,7 @@ EMC_ColorSettingDefV1 g_colorSettingDefs[kHubColorSettingCount];
 EMC_BoolSettingDefV1 g_relationCircleBoolSettingDefs[kHubRelationCircleBoolSettingCount];
 EMC_BoolSettingDefV2 g_relationCircleBoolSettingDefsV2[kHubRelationCircleBoolSettingCount];
 EMC_IntSettingDefV1 g_relationCircleIntSettingDefs[kHubRelationCircleIntSettingCount];
+EMC_IntSettingDefV1 g_relationCircleOpacityDef;
 EMC_ColorSettingDefV1 g_relationCircleColorSettingDefs[kHubRelationCircleColorSettingCount];
 emc::ModHubClientSettingRowV1 g_modHubRows[kHubRowCount];
 emc::ModHubClientSettingRowV1 g_modHubRowsV2[kHubRowCount];
@@ -785,6 +789,16 @@ void InitializeSettingDefinitions()
         g_relationCircleColorSettingDefs[i].set_value = &SetColorSettingValue;
     }
 
+    g_relationCircleOpacityDef.setting_id = "relation_circle_opacity";
+    g_relationCircleOpacityDef.label = "Circle opacity";
+    g_relationCircleOpacityDef.description = "Circle opacity as a percent from 0 to 100. Saved as 0.0 to 1.0. Default 70.";
+    g_relationCircleOpacityDef.user_data = 0;
+    g_relationCircleOpacityDef.min_value = 0;
+    g_relationCircleOpacityDef.max_value = 100;
+    g_relationCircleOpacityDef.step = 5;
+    g_relationCircleOpacityDef.get_value = &GetRelationCircleOpacityValue;
+    g_relationCircleOpacityDef.set_value = &SetRelationCircleOpacityValue;
+
     size_t rowIndex = 0u;
 
     // Core section.
@@ -854,6 +868,7 @@ void InitializeSettingDefinitions()
     {
         SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_INT, g_relationCircleIntSettingDefs[i].setting_id, &g_relationCircleIntSettingDefs[i], emc::MOD_HUB_CLIENT_SETTING_KIND_INT, &g_relationCircleIntSettingDefs[i], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
     }
+    SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_INT, g_relationCircleOpacityDef.setting_id, &g_relationCircleOpacityDef, emc::MOD_HUB_CLIENT_SETTING_KIND_INT, &g_relationCircleOpacityDef, kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
     for (size_t i = 1u; i < VS_ARRAY_COUNT(g_relationCircleBoolSettingDefs); ++i)
     {
         SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_relationCircleBoolSettingDefs[i].setting_id, &g_relationCircleBoolSettingDefs[i], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_relationCircleBoolSettingDefsV2[i], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
@@ -1105,6 +1120,43 @@ EMC_Result __cdecl SetColorSettingValue(void* user_data, const char* value, char
     PluginConfig updated = state.config;
     const float alpha = descriptor->preserveAlpha ? (state.config.*(descriptor->field)).alpha : 1.0f;
     updated.*(descriptor->field) = MyGUI::Colour(parsed.red, parsed.green, parsed.blue, alpha);
+    return ApplyHubConfigUpdate(updated, err_buf, err_buf_size);
+}
+
+EMC_Result __cdecl GetRelationCircleOpacityValue(void* user_data, int32_t* out_value)
+{
+    (void)user_data;
+    if (out_value == 0)
+    {
+        return EMC_ERR_INVALID_ARGUMENT;
+    }
+
+    RuntimeStateView state = vs_runtime_state::GetRuntimeStateView();
+    float opacity = state.config.relationCircleOpacity;
+    if (opacity < 0.0f)
+    {
+        opacity = 0.0f;
+    }
+    if (opacity > 1.0f)
+    {
+        opacity = 1.0f;
+    }
+    *out_value = static_cast<int32_t>(opacity * 100.0f + 0.5f);
+    return EMC_OK;
+}
+
+EMC_Result __cdecl SetRelationCircleOpacityValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size)
+{
+    (void)user_data;
+    if (value < 0 || value > 100)
+    {
+        emc::consumer::WriteErrorMessage(err_buf, err_buf_size, "value_out_of_range");
+        return EMC_ERR_INVALID_ARGUMENT;
+    }
+
+    RuntimeStateView state = vs_runtime_state::GetRuntimeStateView();
+    PluginConfig updated = state.config;
+    updated.relationCircleOpacity = static_cast<float>(value) / 100.0f;
     return ApplyHubConfigUpdate(updated, err_buf, err_buf_size);
 }
 

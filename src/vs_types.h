@@ -104,6 +104,7 @@ struct PluginConfig
     MyGUI::Colour relationCircleNeutralFlatColour;
     DWORD relationCircleSizePx;
     DWORD relationCircleYOffsetCm;
+    float relationCircleOpacity;
 };
 
 struct CachedKoTarget

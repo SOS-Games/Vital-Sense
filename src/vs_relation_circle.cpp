@@ -23,12 +23,15 @@
 #include <mygui/MyGUI_Exception.h>
 #include <mygui/MyGUI_Gui.h>
 #include <mygui/MyGUI_ImageBox.h>
+#include <mygui/MyGUI_LayerManager.h>
+#include <mygui/MyGUI_RenderManager.h>
 #include <ogre/OgreException.h>
 #include <ogre/OgreResourceGroupManager.h>
 
 #include <Windows.h>
 
 #include <algorithm>
+#include <cstring>
 #include <map>
 #include <sstream>
 #include <string>
@@ -98,6 +101,9 @@ DWORD gTextureFailureLogMs = 0;
 int gTextureReadyLoggedStyle = -1;
 std::string gResolvedFilledName;
 std::string gResolvedRingName;
+const char* gCircleLayerName = "Back";
+bool gCircleLayerUnderUi = true;
+bool gCircleLayerLogged = false;
 const DWORD kTextureRetryMs = 500;
 const DWORD kTextureFailureLogIntervalMs = 2000;
 bool gDiagEnabled = false;
@@ -205,23 +211,30 @@ MyGUI::Colour NeutralColour(const PluginConfig& config, float relation)
 
 MyGUI::Colour ColourForCategory(const PluginConfig& config, int category, float relation)
 {
+    MyGUI::Colour colour = config.relationCircleNeutralFlatColour;
     if (category == CIRCLE_SQUAD)
     {
-        return config.relationCircleSquadColour;
+        colour = config.relationCircleSquadColour;
     }
-    if (category == CIRCLE_ENEMY)
+    else if (category == CIRCLE_ENEMY)
     {
-        return config.relationCircleEnemyColour;
+        colour = config.relationCircleEnemyColour;
     }
-    if (category == CIRCLE_ALLY)
+    else if (category == CIRCLE_ALLY)
     {
-        return config.relationCircleAllyColour;
+        colour = config.relationCircleAllyColour;
     }
-    if (category == CIRCLE_DIPLOMAT)
+    else if (category == CIRCLE_DIPLOMAT)
     {
-        return config.relationCircleDiplomatColour;
+        colour = config.relationCircleDiplomatColour;
     }
-    return NeutralColour(config, relation);
+    else
+    {
+        colour = NeutralColour(config, relation);
+    }
+
+    colour.alpha *= ClampFloat(config.relationCircleOpacity, 0.0f, 1.0f);
+    return colour;
 }
 
 bool IsWithinHighlightRange(const PluginConfig& config, const Ogre::Vector3& sourcePos, const Ogre::Vector3& targetPos, float* distanceSqOut)
@@ -817,6 +830,122 @@ bool ApplyCircleTexture(CircleWidget& widget, const char* pluginName, bool fille
     return false;
 }
 
+bool LayerExists(const char* layerName)
+{
+    if (!layerName)
+    {
+        return false;
+    }
+
+    MyGUI::LayerManager* layers = MyGUI::LayerManager::getInstancePtr();
+    if (!layers)
+    {
+        return false;
+    }
+
+    bool exists = false;
+    try
+    {
+        exists = layers->isExist(layerName);
+    }
+    catch (...)
+    {
+        exists = false;
+    }
+    return exists;
+}
+
+bool LayerIsUnderGameWindows(const char* layerName)
+{
+    return layerName != 0
+        && (std::strcmp(layerName, "Back") == 0
+            || std::strcmp(layerName, "Wallpaper") == 0
+            || std::strcmp(layerName, "Overlapped") == 0);
+}
+
+void LogCircleLayerOnce(const char* pluginName)
+{
+    if (gCircleLayerLogged)
+    {
+        return;
+    }
+    gCircleLayerLogged = true;
+    const std::string plugin = (pluginName && pluginName[0] != '\0') ? pluginName : "Vital-Sense";
+    std::stringstream line;
+    line << "relation circle layer=" << gCircleLayerName
+         << (gCircleLayerUnderUi ? " (under game windows)" : " (overlap-culled; this layer is not below the windows)")
+         << "; KO markers stay on Top";
+    vs_log::LogInfo(plugin.c_str(), line.str());
+}
+
+bool IsVitalSenseWidget(MyGUI::Widget* widget)
+{
+    if (!widget)
+    {
+        return false;
+    }
+    const std::string& name = widget->getName();
+    return name.size() >= 3 && name.compare(0, 3, "VS_") == 0;
+}
+
+bool IsNearlyFullscreen(MyGUI::Widget* widget)
+{
+    MyGUI::RenderManager* render = MyGUI::RenderManager::getInstancePtr();
+    if (!render || !widget)
+    {
+        return false;
+    }
+
+    const MyGUI::IntSize& view = render->getViewSize();
+    if (view.width <= 0 || view.height <= 0)
+    {
+        return false;
+    }
+
+    const MyGUI::IntCoord absCoord = widget->getAbsoluteCoord();
+    return absCoord.width * 100 >= view.width * 92
+        && absCoord.height * 100 >= view.height * 92;
+}
+
+bool CircleCoveredByGameUi(int left, int top, int sizePx)
+{
+    MyGUI::LayerManager* layers = MyGUI::LayerManager::getInstancePtr();
+    if (!layers)
+    {
+        return false;
+    }
+
+    MyGUI::Widget* hit = 0;
+    try
+    {
+        hit = layers->getWidgetFromPoint(left + (sizePx / 2), top + (sizePx / 2));
+    }
+    catch (...)
+    {
+        return false;
+    }
+
+    if (!hit)
+    {
+        return false;
+    }
+
+    for (MyGUI::Widget* cursor = hit; cursor != 0; cursor = cursor->getParent())
+    {
+        if (IsVitalSenseWidget(cursor))
+        {
+            return false;
+        }
+    }
+
+    if (IsNearlyFullscreen(hit))
+    {
+        return false;
+    }
+
+    return true;
+}
+
 bool CreateCircleWidget(const char* pluginName)
 {
     (void)pluginName;
@@ -826,20 +955,48 @@ bool CreateCircleWidget(const char* pluginName)
         return false;
     }
 
+    const char* layerCandidates[] = { "Back", "Wallpaper", "Overlapped", "Main", "Top" };
+    const char* chosenLayer = 0;
+    MyGUI::ImageBox* icon = 0;
+    std::stringstream name;
+    name << "VS_RelationCircle_" << gWidgets.size() << "_" << gWidgetSerial++;
+    for (int layerIndex = 0; layerIndex < 5 && icon == 0; ++layerIndex)
+    {
+        if (!LayerExists(layerCandidates[layerIndex]))
+        {
+            continue;
+        }
+
+        try
+        {
+            icon = gui->createWidget<MyGUI::ImageBox>(
+                "ImageBox",
+                MyGUI::IntCoord(0, 0, 13, 13),
+                MyGUI::Align::Default,
+                layerCandidates[layerIndex],
+                name.str());
+            if (icon)
+            {
+                chosenLayer = layerCandidates[layerIndex];
+            }
+        }
+        catch (...)
+        {
+            icon = 0;
+        }
+    }
+
+    if (!icon || !chosenLayer)
+    {
+        return false;
+    }
+
+    gCircleLayerName = chosenLayer;
+    gCircleLayerUnderUi = LayerIsUnderGameWindows(gCircleLayerName);
+    LogCircleLayerOnce(pluginName);
+
     try
     {
-        std::stringstream name;
-        name << "VS_RelationCircle_" << gWidgets.size() << "_" << gWidgetSerial++;
-        MyGUI::ImageBox* icon = gui->createWidget<MyGUI::ImageBox>(
-            "ImageBox",
-            MyGUI::IntCoord(0, 0, 22, 22),
-            MyGUI::Align::Default,
-            "Top",
-            name.str());
-        if (!icon)
-        {
-            return false;
-        }
 
         icon->setNeedMouseFocus(false);
         icon->setVisible(false);
@@ -1049,6 +1206,11 @@ void DrawCircles(RuntimeStateView& state, const char* pluginName)
                 HideWidget(widget);
                 continue;
             }
+        }
+        if (CircleCoveredByGameUi(left, top, sizePx))
+        {
+            HideWidget(widget);
+            continue;
         }
         ApplyWidgetColour(widget, gDrawItems[i].colour);
         ApplyWidgetPosition(widget, left, top, sizePx);
