@@ -99,6 +99,7 @@
     <ClCompile Include="src\vs_parse.cpp" />
     <ClCompile Include="src\vs_probe.cpp" />
     <ClCompile Include="src\vs_probe_cache.cpp" />
+    <ClCompile Include="src\vs_relation_circle.cpp" />
     <ClCompile Include="src\vs_runtime_state.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -115,6 +116,7 @@
     <ClInclude Include="src\vs_parse.h" />
     <ClInclude Include="src\vs_probe.h" />
     <ClInclude Include="src\vs_probe_cache.h" />
+    <ClInclude Include="src\vs_relation_circle.h" />
     <ClInclude Include="src\vs_appearance_extern.h" />
     <ClInclude Include="src\vs_runtime_state.h" />
     <ClInclude Include="src\vs_types.h" />

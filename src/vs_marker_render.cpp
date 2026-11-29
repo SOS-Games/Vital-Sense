@@ -1530,6 +1530,52 @@ bool EnsureProjectionUtility(RuntimeStateView& state)
     return state.projectionUtility != 0;
 }
 
+bool ProjectWorldToOverlayPixels(
+    RuntimeStateView& state,
+    const Ogre::Vector3& worldPos,
+    float* pixelXOut,
+    float* pixelYOut,
+    int* viewWidthOut,
+    int* viewHeightOut)
+{
+    if (!pixelXOut || !pixelYOut)
+    {
+        return false;
+    }
+
+    float rawX = 0.0f;
+    float rawY = 0.0f;
+    if (!TryProjectWorldToScreenPx(state, worldPos, &rawX, &rawY))
+    {
+        return false;
+    }
+
+    int viewWidth = 0;
+    int viewHeight = 0;
+    const bool hasViewSize = TryGetViewSize(&viewWidth, &viewHeight);
+    float pixelX = rawX;
+    float pixelY = rawY;
+    if (hasViewSize)
+    {
+        if (!ConvertProjectionToPixels(rawX, rawY, viewWidth, viewHeight, &pixelX, &pixelY, 0))
+        {
+            return false;
+        }
+    }
+
+    *pixelXOut = pixelX;
+    *pixelYOut = pixelY;
+    if (viewWidthOut)
+    {
+        *viewWidthOut = hasViewSize ? viewWidth : 0;
+    }
+    if (viewHeightOut)
+    {
+        *viewHeightOut = hasViewSize ? viewHeight : 0;
+    }
+    return true;
+}
+
 void HideAllKoMarkerWidgets(RuntimeStateView& state, const char* pluginName)
 {
     (void)pluginName;

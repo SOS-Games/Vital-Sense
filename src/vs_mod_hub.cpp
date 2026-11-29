@@ -10,6 +10,7 @@
 #include "vs_marker_render.h"
 #include "vs_parse.h"
 #include "vs_probe_cache.h"
+#include "vs_relation_circle.h"
 #include "vs_mod_hub_helpers.h"
 #include "vs_runtime_state.h"
 
@@ -101,6 +102,8 @@ EMC_Result __cdecl GetSelectSettingValue(void* user_data, int32_t* out_value);
 EMC_Result __cdecl SetSelectSettingValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
 EMC_Result __cdecl GetTextSettingValue(void* user_data, char* out_value, uint32_t out_value_size);
 EMC_Result __cdecl SetTextSettingValue(void* user_data, const char* value, char* err_buf, uint32_t err_buf_size);
+EMC_Result __cdecl GetRelationCircleStyleValue(void* user_data, int32_t* out_value);
+EMC_Result __cdecl SetRelationCircleStyleValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
 EMC_Result __cdecl RegisterModHubSettings(const EMC_HubApiV1* api, void* user_data);
 
 emc::ModHubClient g_modHubClient;
@@ -190,6 +193,8 @@ HubIntSettingDescriptor g_bountyIntSettingDescriptors[] = {
 
 const int32_t kBountySymbolPositionBeforeStateIcon = 0;
 const int32_t kBountySymbolPositionBeforeStateText = 1;
+const int32_t kRelationCircleStyleFilled = 0;
+const int32_t kRelationCircleStyleRing = 1;
 const uint32_t kHubShortTextMaxLength = 32u;
 const uint32_t kHubPathTextMaxLength = 128u;
 const char* kHubSectionCoreId = "core";
@@ -200,12 +205,19 @@ const char* kHubSectionBountyId = "bounty";
 const char* kHubSectionBountyLabel = "Bounty";
 const char* kHubSectionTintId = "tint_relation_colors";
 const char* kHubSectionTintLabel = "Tint & relation colors";
+const char* kHubSectionRelationCirclesId = "relation_circles";
+const char* kHubSectionRelationCirclesLabel = "Relation circles";
 const char* kHubSectionAdvancedId = "advanced";
 const char* kHubSectionAdvancedLabel = "Advanced";
 
 const EMC_SelectOptionV1 g_bountySymbolPositionOptions[] = {
     { kBountySymbolPositionBeforeStateIcon, "Before state icon" },
     { kBountySymbolPositionBeforeStateText, "Before state text" }
+};
+
+const EMC_SelectOptionV1 g_relationCircleStyleOptions[] = {
+    { kRelationCircleStyleFilled, "Filled" },
+    { kRelationCircleStyleRing, "Ring" }
 };
 
 HubSelectSettingDescriptor g_selectSettingDescriptors[] = {
@@ -217,6 +229,15 @@ HubSelectSettingDescriptor g_selectSettingDescriptors[] = {
         &PluginConfig::placeBountySymbolBeforeStateIcon,
         g_bountySymbolPositionOptions,
         static_cast<uint32_t>(VS_ARRAY_COUNT(g_bountySymbolPositionOptions))
+    },
+    {
+        "relation_circle_style",
+        "Circle style",
+        "Draw relation circles filled or as a ring",
+        "Choose a filled circle or a ring for conscious characters.",
+        &PluginConfig::relationCircleFilled,
+        g_relationCircleStyleOptions,
+        static_cast<uint32_t>(VS_ARRAY_COUNT(g_relationCircleStyleOptions))
     }
 };
 
@@ -325,6 +346,32 @@ HubTextSettingDescriptor g_stateIconTextureSettingDescriptors[] = {
     }
 };
 
+HubBoolSettingDescriptor g_relationCircleBoolSettingDescriptors[] = {
+    { "show_relation_circles", "Show relation circles", "Draw relation circles above conscious characters while the highlight key is held", "Turn relation circles on or off. Downed characters keep their existing markers.", &PluginConfig::showRelationCircles },
+    { "show_relation_circle_squad", "Circle squad", "Draw circles for the player's own squad", "Show blue circles on your own characters.", &PluginConfig::showRelationCircleSquad },
+    { "show_relation_circle_enemy", "Circle enemies", "Draw circles for hostile or aggressive characters", "Show red circles on enemies.", &PluginConfig::showRelationCircleEnemy },
+    { "show_relation_circle_ally", "Circle allies", "Draw circles for allies", "Show green circles on allies.", &PluginConfig::showRelationCircleAlly },
+    { "show_relation_circle_neutral", "Circle neutrals", "Draw circles for characters who are not enemies or allies", "Show relation-gradient circles on neutrals.", &PluginConfig::showRelationCircleNeutral },
+    { "show_relation_circle_diplomat", "Circle diplomats", "Draw circles for faction diplomats, including diplomats from mods", "Show purple circles on diplomats, whatever their faction relation.", &PluginConfig::showRelationCircleDiplomat },
+    { "relation_circle_neutral_use_gradient", "Neutral gradient", "Color neutrals from red through yellow to green by faction relation", "Turn off to use one neutral color instead of the relation gradient.", &PluginConfig::relationCircleNeutralUseGradient }
+};
+
+HubIntSettingDescriptor g_relationCircleIntSettingDescriptors[] = {
+    { "relation_circle_size_px", "Circle size", "Pixel size of each relation circle", &PluginConfig::relationCircleSizePx, 8, 128, 1 },
+    { "relation_circle_y_offset_cm", "Circle height offset", "Vertical offset above the character origin, in centimeters", &PluginConfig::relationCircleYOffsetCm, 0, 20000, 10 }
+};
+
+HubColorSettingDescriptor g_relationCircleColorSettingDescriptors[] = {
+    { "relation_circle_squad_color_hex", "Squad circle color", "Circle color for the player's own characters", &PluginConfig::relationCircleSquadColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_enemy_color_hex", "Enemy circle color", "Circle color for hostile or aggressive characters", &PluginConfig::relationCircleEnemyColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_ally_color_hex", "Ally circle color", "Circle color for allies", &PluginConfig::relationCircleAllyColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_diplomat_color_hex", "Diplomat circle color", "Circle color for faction diplomats", &PluginConfig::relationCircleDiplomatColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_neutral_low_color_hex", "Neutral low color", "Neutral gradient color at relation -100", &PluginConfig::relationCircleNeutralLowColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_neutral_zero_color_hex", "Neutral zero color", "Neutral gradient color at relation 0", &PluginConfig::relationCircleNeutralZeroColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_neutral_high_color_hex", "Neutral high color", "Neutral gradient color at relation +100", &PluginConfig::relationCircleNeutralHighColour, EMC_COLOR_PREVIEW_KIND_TEXT, false },
+    { "relation_circle_neutral_color_hex", "Neutral flat color", "Neutral circle color used when the gradient is off", &PluginConfig::relationCircleNeutralFlatColour, EMC_COLOR_PREVIEW_KIND_TEXT, false }
+};
+
 enum
 {
     kHubBoolSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_boolSettingDescriptors)),
@@ -338,10 +385,15 @@ enum
     kHubStateIconSizeSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_stateIconSizeSettingDescriptors)),
     kHubBountyIntSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_bountyIntSettingDescriptors)),
     kHubColorSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_colorSettingDescriptors)),
+    kHubRelationCircleBoolSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_relationCircleBoolSettingDescriptors)),
+    kHubRelationCircleIntSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_relationCircleIntSettingDescriptors)),
+    kHubRelationCircleColorSettingCount = static_cast<int>(VS_ARRAY_COUNT(g_relationCircleColorSettingDescriptors)),
     kHubRowCount = kHubBoolSettingCount + kHubKeybindSettingCount + kHubIntSettingCount
         + kHubAdvancedBoolSettingCount + kHubTintBoolSettingCount + kHubSelectSettingCount
         + kHubTextSettingCount + kHubStateIconTextureSettingCount + kHubStateIconSizeSettingCount
         + kHubBountyIntSettingCount + kHubColorSettingCount
+        + kHubRelationCircleBoolSettingCount + kHubRelationCircleIntSettingCount
+        + kHubRelationCircleColorSettingCount
 };
 
 EMC_BoolSettingDefV1 g_boolSettingDefs[kHubBoolSettingCount];
@@ -362,6 +414,10 @@ EMC_TextSettingDefV2 g_stateIconTextureSettingDefsV2[kHubStateIconTextureSetting
 EMC_IntSettingDefV1 g_stateIconSizeSettingDefs[kHubStateIconSizeSettingCount];
 EMC_IntSettingDefV1 g_bountyIntSettingDefs[kHubBountyIntSettingCount];
 EMC_ColorSettingDefV1 g_colorSettingDefs[kHubColorSettingCount];
+EMC_BoolSettingDefV1 g_relationCircleBoolSettingDefs[kHubRelationCircleBoolSettingCount];
+EMC_BoolSettingDefV2 g_relationCircleBoolSettingDefsV2[kHubRelationCircleBoolSettingCount];
+EMC_IntSettingDefV1 g_relationCircleIntSettingDefs[kHubRelationCircleIntSettingCount];
+EMC_ColorSettingDefV1 g_relationCircleColorSettingDefs[kHubRelationCircleColorSettingCount];
 emc::ModHubClientSettingRowV1 g_modHubRows[kHubRowCount];
 emc::ModHubClientSettingRowV1 g_modHubRowsV2[kHubRowCount];
 
@@ -557,14 +613,16 @@ void InitializeSettingDefinitions()
 
     for (size_t i = 0u; i < VS_ARRAY_COUNT(g_selectSettingDescriptors); ++i)
     {
+        const bool relationCircleStyle = g_selectSettingDescriptors[i].settingId != 0
+            && std::strcmp(g_selectSettingDescriptors[i].settingId, "relation_circle_style") == 0;
         g_selectSettingDefs[i].setting_id = g_selectSettingDescriptors[i].settingId;
         g_selectSettingDefs[i].label = g_selectSettingDescriptors[i].label;
         g_selectSettingDefs[i].description = g_selectSettingDescriptors[i].description;
         g_selectSettingDefs[i].user_data = &g_selectSettingDescriptors[i];
         g_selectSettingDefs[i].options = g_selectSettingDescriptors[i].options;
         g_selectSettingDefs[i].option_count = g_selectSettingDescriptors[i].optionCount;
-        g_selectSettingDefs[i].get_value = &GetSelectSettingValue;
-        g_selectSettingDefs[i].set_value = &SetSelectSettingValue;
+        g_selectSettingDefs[i].get_value = relationCircleStyle ? &GetRelationCircleStyleValue : &GetSelectSettingValue;
+        g_selectSettingDefs[i].set_value = relationCircleStyle ? &SetRelationCircleStyleValue : &SetSelectSettingValue;
 
         g_selectSettingDefsV2[i].setting_id = g_selectSettingDescriptors[i].settingId;
         g_selectSettingDefsV2[i].label = g_selectSettingDescriptors[i].label;
@@ -572,8 +630,8 @@ void InitializeSettingDefinitions()
         g_selectSettingDefsV2[i].user_data = &g_selectSettingDescriptors[i];
         g_selectSettingDefsV2[i].options = g_selectSettingDescriptors[i].options;
         g_selectSettingDefsV2[i].option_count = g_selectSettingDescriptors[i].optionCount;
-        g_selectSettingDefsV2[i].get_value = &GetSelectSettingValue;
-        g_selectSettingDefsV2[i].set_value = &SetSelectSettingValue;
+        g_selectSettingDefsV2[i].get_value = relationCircleStyle ? &GetRelationCircleStyleValue : &GetSelectSettingValue;
+        g_selectSettingDefsV2[i].set_value = relationCircleStyle ? &SetRelationCircleStyleValue : &SetSelectSettingValue;
         g_selectSettingDefsV2[i].hover_hint = g_selectSettingDescriptors[i].hoverHint;
     }
 
@@ -643,6 +701,50 @@ void InitializeSettingDefinitions()
         g_bountyIntSettingDefs[i].set_value = &SetIntSettingValue;
     }
 
+    for (size_t i = 0u; i < VS_ARRAY_COUNT(g_relationCircleBoolSettingDescriptors); ++i)
+    {
+        g_relationCircleBoolSettingDefs[i].setting_id = g_relationCircleBoolSettingDescriptors[i].settingId;
+        g_relationCircleBoolSettingDefs[i].label = g_relationCircleBoolSettingDescriptors[i].label;
+        g_relationCircleBoolSettingDefs[i].description = g_relationCircleBoolSettingDescriptors[i].description;
+        g_relationCircleBoolSettingDefs[i].user_data = &g_relationCircleBoolSettingDescriptors[i];
+        g_relationCircleBoolSettingDefs[i].get_value = &GetBoolSettingValue;
+        g_relationCircleBoolSettingDefs[i].set_value = &SetBoolSettingValue;
+
+        g_relationCircleBoolSettingDefsV2[i].setting_id = g_relationCircleBoolSettingDescriptors[i].settingId;
+        g_relationCircleBoolSettingDefsV2[i].label = g_relationCircleBoolSettingDescriptors[i].label;
+        g_relationCircleBoolSettingDefsV2[i].description = g_relationCircleBoolSettingDescriptors[i].description;
+        g_relationCircleBoolSettingDefsV2[i].user_data = &g_relationCircleBoolSettingDescriptors[i];
+        g_relationCircleBoolSettingDefsV2[i].get_value = &GetBoolSettingValue;
+        g_relationCircleBoolSettingDefsV2[i].set_value = &SetBoolSettingValue;
+        g_relationCircleBoolSettingDefsV2[i].hover_hint = g_relationCircleBoolSettingDescriptors[i].hoverHint;
+    }
+
+    for (size_t i = 0u; i < VS_ARRAY_COUNT(g_relationCircleIntSettingDescriptors); ++i)
+    {
+        g_relationCircleIntSettingDefs[i].setting_id = g_relationCircleIntSettingDescriptors[i].settingId;
+        g_relationCircleIntSettingDefs[i].label = g_relationCircleIntSettingDescriptors[i].label;
+        g_relationCircleIntSettingDefs[i].description = g_relationCircleIntSettingDescriptors[i].description;
+        g_relationCircleIntSettingDefs[i].user_data = &g_relationCircleIntSettingDescriptors[i];
+        g_relationCircleIntSettingDefs[i].min_value = g_relationCircleIntSettingDescriptors[i].minValue;
+        g_relationCircleIntSettingDefs[i].max_value = g_relationCircleIntSettingDescriptors[i].maxValue;
+        g_relationCircleIntSettingDefs[i].step = g_relationCircleIntSettingDescriptors[i].step;
+        g_relationCircleIntSettingDefs[i].get_value = &GetIntSettingValue;
+        g_relationCircleIntSettingDefs[i].set_value = &SetIntSettingValue;
+    }
+
+    for (size_t i = 0u; i < VS_ARRAY_COUNT(g_relationCircleColorSettingDescriptors); ++i)
+    {
+        g_relationCircleColorSettingDefs[i].setting_id = g_relationCircleColorSettingDescriptors[i].settingId;
+        g_relationCircleColorSettingDefs[i].label = g_relationCircleColorSettingDescriptors[i].label;
+        g_relationCircleColorSettingDefs[i].description = g_relationCircleColorSettingDescriptors[i].description;
+        g_relationCircleColorSettingDefs[i].user_data = &g_relationCircleColorSettingDescriptors[i];
+        g_relationCircleColorSettingDefs[i].preview_kind = g_relationCircleColorSettingDescriptors[i].previewKind;
+        g_relationCircleColorSettingDefs[i].presets = 0;
+        g_relationCircleColorSettingDefs[i].preset_count = 0u;
+        g_relationCircleColorSettingDefs[i].get_value = &GetColorSettingValue;
+        g_relationCircleColorSettingDefs[i].set_value = &SetColorSettingValue;
+    }
+
     size_t rowIndex = 0u;
 
     // Core section.
@@ -702,6 +804,22 @@ void InitializeSettingDefinitions()
     for (size_t i = 0u; i < 3u; ++i)
     {
         SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_COLOR, g_colorSettingDefs[i].setting_id, &g_colorSettingDefs[i], emc::MOD_HUB_CLIENT_SETTING_KIND_COLOR, &g_colorSettingDefs[i], kHubSectionTintId, kHubSectionTintLabel);
+    }
+
+    // Relation circles section.
+    SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_relationCircleBoolSettingDefs[0].setting_id, &g_relationCircleBoolSettingDefs[0], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_relationCircleBoolSettingDefsV2[0], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
+    SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_SELECT, g_selectSettingDefs[1].setting_id, &g_selectSettingDefs[1], emc::MOD_HUB_CLIENT_SETTING_KIND_SELECT_V2, &g_selectSettingDefsV2[1], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
+    for (size_t i = 0u; i < VS_ARRAY_COUNT(g_relationCircleIntSettingDefs); ++i)
+    {
+        SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_INT, g_relationCircleIntSettingDefs[i].setting_id, &g_relationCircleIntSettingDefs[i], emc::MOD_HUB_CLIENT_SETTING_KIND_INT, &g_relationCircleIntSettingDefs[i], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
+    }
+    for (size_t i = 1u; i < VS_ARRAY_COUNT(g_relationCircleBoolSettingDefs); ++i)
+    {
+        SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_relationCircleBoolSettingDefs[i].setting_id, &g_relationCircleBoolSettingDefs[i], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_relationCircleBoolSettingDefsV2[i], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
+    }
+    for (size_t i = 0u; i < VS_ARRAY_COUNT(g_relationCircleColorSettingDefs); ++i)
+    {
+        SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_COLOR, g_relationCircleColorSettingDefs[i].setting_id, &g_relationCircleColorSettingDefs[i], emc::MOD_HUB_CLIENT_SETTING_KIND_COLOR, &g_relationCircleColorSettingDefs[i], kHubSectionRelationCirclesId, kHubSectionRelationCirclesLabel);
     }
 
     // Advanced section.
@@ -772,6 +890,11 @@ EMC_Result ApplyHubConfigUpdate(const PluginConfig& updated, char* err_buf, uint
     if (!updated.enabled || !updated.enableCharacterTint)
     {
         vs_character_tint::ClearKoCharacterTint(state, kPluginName);
+    }
+
+    if (!updated.enabled || !updated.showRelationCircles)
+    {
+        vs_relation_circle::HideRelationCircles();
     }
 
     emc::consumer::WriteErrorMessage(err_buf, err_buf_size, 0);
@@ -941,6 +1064,51 @@ EMC_Result __cdecl SetColorSettingValue(void* user_data, const char* value, char
     PluginConfig updated = state.config;
     const float alpha = descriptor->preserveAlpha ? (state.config.*(descriptor->field)).alpha : 1.0f;
     updated.*(descriptor->field) = MyGUI::Colour(parsed.red, parsed.green, parsed.blue, alpha);
+    return ApplyHubConfigUpdate(updated, err_buf, err_buf_size);
+}
+
+EMC_Result __cdecl GetRelationCircleStyleValue(void* user_data, int32_t* out_value)
+{
+    if (user_data == 0 || out_value == 0)
+    {
+        return EMC_ERR_INVALID_ARGUMENT;
+    }
+
+    const HubSelectSettingDescriptor* descriptor = static_cast<const HubSelectSettingDescriptor*>(user_data);
+    RuntimeStateView state = vs_runtime_state::GetRuntimeStateView();
+    return vs_mod_hub_helpers::GetBoolSelectionFieldValue(
+        &state.config,
+        out_value,
+        descriptor->field,
+        kRelationCircleStyleRing,
+        kRelationCircleStyleFilled);
+}
+
+EMC_Result __cdecl SetRelationCircleStyleValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size)
+{
+    if (user_data == 0)
+    {
+        emc::consumer::WriteErrorMessage(err_buf, err_buf_size, "invalid_setting_context");
+        return EMC_ERR_INVALID_ARGUMENT;
+    }
+
+    const HubSelectSettingDescriptor* descriptor = static_cast<const HubSelectSettingDescriptor*>(user_data);
+    bool filled = false;
+    const EMC_Result selectValidation = vs_mod_hub_helpers::NormalizeBoolSelectionValue(
+        value,
+        kRelationCircleStyleRing,
+        kRelationCircleStyleFilled,
+        &filled,
+        err_buf,
+        err_buf_size);
+    if (selectValidation != EMC_OK)
+    {
+        return selectValidation;
+    }
+
+    RuntimeStateView state = vs_runtime_state::GetRuntimeStateView();
+    PluginConfig updated = state.config;
+    updated.*(descriptor->field) = filled;
     return ApplyHubConfigUpdate(updated, err_buf, err_buf_size);
 }
 

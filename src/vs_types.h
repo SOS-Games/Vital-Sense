@@ -85,6 +85,24 @@ struct PluginConfig
     MyGUI::Colour bountyTierEliteColour;
     MyGUI::Colour bountyTierLegendaryColour;
     DWORD bountySymbolLiveAnchorYOffsetCm;
+    bool showRelationCircles;
+    bool showRelationCircleSquad;
+    bool showRelationCircleEnemy;
+    bool showRelationCircleAlly;
+    bool showRelationCircleNeutral;
+    bool showRelationCircleDiplomat;
+    bool relationCircleNeutralUseGradient;
+    bool relationCircleFilled;
+    MyGUI::Colour relationCircleSquadColour;
+    MyGUI::Colour relationCircleEnemyColour;
+    MyGUI::Colour relationCircleAllyColour;
+    MyGUI::Colour relationCircleDiplomatColour;
+    MyGUI::Colour relationCircleNeutralLowColour;
+    MyGUI::Colour relationCircleNeutralZeroColour;
+    MyGUI::Colour relationCircleNeutralHighColour;
+    MyGUI::Colour relationCircleNeutralFlatColour;
+    DWORD relationCircleSizePx;
+    DWORD relationCircleYOffsetCm;
 };
 
 struct CachedKoTarget

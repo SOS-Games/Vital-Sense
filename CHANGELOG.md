@@ -2,6 +2,11 @@
 
 All notable changes to Vital-Sense will be documented in this file.
 
+## [0.2.4] - 2026-11-29
+### Added
+- Relation circles for conscious, on-screen characters while the highlight key is held. Squad is blue, enemies are red, allies are green, neutrals blend from red through yellow to green by faction relation, and faction diplomats are purple.
+- Config and Mod Hub controls for the master toggle, each category, colors, filled or ring style, size, and height offset.
+
 ## [0.2.3] - 2026-05-05
 ### Changed
 - Improved marker text readability with a black outline around status and bounty labels.
