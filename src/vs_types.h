@@ -28,6 +28,7 @@ struct PluginConfig
     bool highlightKeyRequireCtrl;
     bool highlightKeyRequireShift;
     bool highlightKeyRequireAlt;
+    bool highlightKeyToggle;
     DWORD maxHighlightDistanceMeters;
     bool enableUnconsciousState;
     bool enableRecoveryComaState;

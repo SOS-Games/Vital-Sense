@@ -11,6 +11,7 @@ PluginConfig g_config = {
     false,
     false,
     false,
+    true,
     3500,
     true,
     true,

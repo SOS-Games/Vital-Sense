@@ -120,6 +120,55 @@ bool StringListContains(const std::vector<std::string>& values, const std::strin
     return false;
 }
 
+void AddTextureCandidate(std::vector<std::string>* candidates, const std::string& candidate)
+{
+    if (candidates == 0 || candidate.empty() || StringListContains(*candidates, candidate))
+    {
+        return;
+    }
+    candidates->push_back(candidate);
+}
+
+void AddTextureCandidateWithSeparatorVariants(std::vector<std::string>* candidates, const std::string& candidate)
+{
+    if (candidates == 0 || candidate.empty())
+    {
+        return;
+    }
+
+    AddTextureCandidate(candidates, candidate);
+
+    std::string withForwardSlashes = candidate;
+    bool changedToForward = false;
+    for (size_t i = 0; i < withForwardSlashes.size(); ++i)
+    {
+        if (withForwardSlashes[i] == '\\')
+        {
+            withForwardSlashes[i] = '/';
+            changedToForward = true;
+        }
+    }
+    if (changedToForward)
+    {
+        AddTextureCandidate(candidates, withForwardSlashes);
+    }
+
+    std::string withBackSlashes = candidate;
+    bool changedToBack = false;
+    for (size_t i = 0; i < withBackSlashes.size(); ++i)
+    {
+        if (withBackSlashes[i] == '/')
+        {
+            withBackSlashes[i] = '\\';
+            changedToBack = true;
+        }
+    }
+    if (changedToBack)
+    {
+        AddTextureCandidate(candidates, withBackSlashes);
+    }
+}
+
 void LogIconTextureOnce(
     RuntimeStateView& state,
     const char* pluginName,
@@ -280,87 +329,7 @@ bool SetKoMarkerIconTexture(RuntimeStateView& state, const char* pluginName, MyG
     const char* fallbackTexture = "Kenshi_UI.png";
     const bool requestIsFallbackTexture = (std::strcmp(texture, fallbackTexture) == 0);
     std::vector<std::string> textureCandidates;
-    const std::string requestedTexture(texture);
-
-    const auto addCandidate = [&textureCandidates](const std::string& candidate)
-    {
-        if (!candidate.empty() && !StringListContains(textureCandidates, candidate))
-        {
-            textureCandidates.push_back(candidate);
-        }
-    };
-
-    const auto addCandidateWithSeparatorVariants = [&addCandidate](const std::string& candidate)
-    {
-        if (candidate.empty())
-        {
-            return;
-        }
-
-        addCandidate(candidate);
-
-        std::string withForwardSlashes = candidate;
-        bool changedToForward = false;
-        for (size_t i = 0; i < withForwardSlashes.size(); ++i)
-        {
-            if (withForwardSlashes[i] == '\\')
-            {
-                withForwardSlashes[i] = '/';
-                changedToForward = true;
-            }
-        }
-        if (changedToForward)
-        {
-            addCandidate(withForwardSlashes);
-        }
-
-        std::string withBackSlashes = candidate;
-        bool changedToBack = false;
-        for (size_t i = 0; i < withBackSlashes.size(); ++i)
-        {
-            if (withBackSlashes[i] == '/')
-            {
-                withBackSlashes[i] = '\\';
-                changedToBack = true;
-            }
-        }
-        if (changedToBack)
-        {
-            addCandidate(withBackSlashes);
-        }
-    };
-
-    addCandidateWithSeparatorVariants(requestedTexture);
-
-    const bool hasPathSeparator = (std::strchr(texture, '/') != 0 || std::strchr(texture, '\\') != 0);
-    const bool isAbsolutePath = (requestedTexture.size() >= 2 && requestedTexture[1] == ':') ||
-        (!requestedTexture.empty() && (requestedTexture[0] == '/' || requestedTexture[0] == '\\'));
-    const bool isModQualified = (requestedTexture.rfind("mods/", 0) == 0 || requestedTexture.rfind("mods\\", 0) == 0);
-
-    if (!hasPathSeparator)
-    {
-        addCandidateWithSeparatorVariants(std::string("icons/") + requestedTexture);
-        addCandidateWithSeparatorVariants(std::string("gui/gfx/") + requestedTexture);
-        addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/icons/" + requestedTexture);
-        addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/gui/gfx/" + requestedTexture);
-        addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/" + requestedTexture);
-    }
-    else if (!isAbsolutePath && !isModQualified)
-    {
-        addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/" + requestedTexture);
-
-        const size_t fileNameStart = requestedTexture.find_last_of("/\\");
-        if (fileNameStart != std::string::npos && (fileNameStart + 1) < requestedTexture.size())
-        {
-            const std::string fileName = requestedTexture.substr(fileNameStart + 1);
-            addCandidateWithSeparatorVariants(fileName);
-            addCandidateWithSeparatorVariants(std::string("icons/") + fileName);
-            addCandidateWithSeparatorVariants(std::string("gui/gfx/") + fileName);
-            addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/icons/" + fileName);
-            addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/gui/gfx/" + fileName);
-            addCandidateWithSeparatorVariants(std::string("mods/") + pluginName + "/" + fileName);
-        }
-    }
+    CollectIconTextureCandidates(pluginName, texture, &textureCandidates);
 
     for (size_t i = 0; i < textureCandidates.size(); ++i)
     {
@@ -1473,6 +1442,48 @@ bool TryProjectWorldToScreenPx(RuntimeStateView& state, const Ogre::Vector3& wor
     return true;
 }
 } // namespace
+
+void CollectIconTextureCandidates(const char* pluginName, const char* texture, std::vector<std::string>* candidatesOut)
+{
+    if (candidatesOut == 0 || texture == 0 || texture[0] == '\0')
+    {
+        return;
+    }
+
+    const std::string plugin = (pluginName && pluginName[0] != '\0') ? pluginName : "Vital-Sense";
+    const std::string requestedTexture(texture);
+    AddTextureCandidateWithSeparatorVariants(candidatesOut, requestedTexture);
+
+    const bool hasPathSeparator = (std::strchr(texture, '/') != 0 || std::strchr(texture, '\\') != 0);
+    const bool isAbsolutePath = (requestedTexture.size() >= 2 && requestedTexture[1] == ':') ||
+        (!requestedTexture.empty() && (requestedTexture[0] == '/' || requestedTexture[0] == '\\'));
+    const bool isModQualified = (requestedTexture.rfind("mods/", 0) == 0 || requestedTexture.rfind("mods\\", 0) == 0);
+
+    if (!hasPathSeparator)
+    {
+        AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("icons/") + requestedTexture);
+        AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("gui/gfx/") + requestedTexture);
+        AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/icons/" + requestedTexture);
+        AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/gui/gfx/" + requestedTexture);
+        AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/" + requestedTexture);
+    }
+    else if (!isAbsolutePath && !isModQualified)
+    {
+        AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/" + requestedTexture);
+
+        const size_t fileNameStart = requestedTexture.find_last_of("/\\");
+        if (fileNameStart != std::string::npos && (fileNameStart + 1) < requestedTexture.size())
+        {
+            const std::string fileName = requestedTexture.substr(fileNameStart + 1);
+            AddTextureCandidateWithSeparatorVariants(candidatesOut, fileName);
+            AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("icons/") + fileName);
+            AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("gui/gfx/") + fileName);
+            AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/icons/" + fileName);
+            AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/gui/gfx/" + fileName);
+            AddTextureCandidateWithSeparatorVariants(candidatesOut, std::string("mods/") + plugin + "/" + fileName);
+        }
+    }
+}
 
 bool EnsureProjectionUtility(RuntimeStateView& state)
 {

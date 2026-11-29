@@ -59,15 +59,17 @@ After deploy, expected files:
 - `[Kenshi install dir]\mods\Vital-Sense\RE_Kenshi.json`
 - `[Kenshi install dir]\mods\Vital-Sense\Vital-Sense.dll`
 - `[Kenshi install dir]\mods\Vital-Sense\mod-config.json`
+- `[Kenshi install dir]\mods\Vital-Sense\mod-config.defaults.json`
 - `[Kenshi install dir]\mods\Vital-Sense\gui\gfx\` (state icons plus `relation_circle_filled_64px.png` and `relation_circle_ring_64px.png`)
 
 ## Config
-`mod-config.json` controls marker rendering and bounty symbol behavior.
+`mod-config.json` controls marker rendering and bounty symbol behavior. `mod-config.defaults.json` is read first when it is present, and keys in `mod-config.json` override it.
 
 Current keys:
 - `enabled` (bool): master toggle.
 - `update_interval_ms` (number): KO target refresh interval.
-- `highlight_key` (string): primary key that gates KO highlights. Use `UNBOUND` for always-on, default `ALT`.
+- `highlight_key` (string): primary key that gates KO highlights, bounty markers, character tint, and relation circles. Use `UNBOUND` for always-on, default `ALT`.
+- `highlight_mode` (string): `toggle` or `hold`. Default `toggle`. Toggle flips the highlights on each key press and ignores key repeat. Hold shows them only while the key is down.
 - `highlight_key_require_ctrl` (bool): require `CTRL` with `highlight_key`.
 - `highlight_key_require_shift` (bool): require `SHIFT` with `highlight_key`.
 - `highlight_key_require_alt` (bool): require `ALT` with `highlight_key`.
@@ -118,7 +120,7 @@ Behavior:
 - Vital Sense now exposes the full plugin config surface in Mod Hub, including `highlight_key`, modifier toggles, bounty tier maxima/colors, tint controls, update interval, debug flags, per-state label text/size, and per-state icon texture/size settings.
 - `bounty_symbol`, the per-state status labels (`unconscious_text`, `recovery_coma_text`, `dying_text`, `playing_dead_text`, `dead_text`), and the per-state icon textures are exposed as bounded text rows, and `bounty_symbol_position` is exposed as a select row.
 - Relation colors and bounty-symbol tier colors are exposed as color rows. Bounty tier rows edit RGB only; any existing alpha stays unchanged.
-- On section-aware Mod Hub builds, the settings render as six collapsible sections under `Vital Sense`: `Core`, `States`, `Bounty`, `Tint & relation colors`, `Relation circles`, and `Advanced`. The relation-circle section includes the master toggle, per-category toggles, filled/ring style, size, height offset, and the circle colors.
+- On section-aware Mod Hub builds, the settings render as six collapsible sections under `Vital Sense`: `Core`, `States`, `Bounty`, `Tint & relation colors`, `Relation circles`, and `Advanced`. Core includes the highlight key and highlight mode. The relation-circle section includes the master toggle, per-category toggles, filled/ring style, size, height offset, and the circle colors.
 - On Mod Hub builds with hover-hint V2 row support, supported bool/keybind/select/text rows also show Vital Sense-specific hover tooltips. Older builds keep the same settings but fall back to the older row types without custom hover hints.
 - On older Mod Hub builds that do not understand nested sections yet, Vital Sense still registers one flat settings page in the same order.
 - If Mod Hub is unavailable or registration fails, the plugin falls back to file-only config behavior.

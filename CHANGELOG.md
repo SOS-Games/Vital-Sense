@@ -2,6 +2,13 @@
 
 All notable changes to Vital-Sense will be documented in this file.
 
+## [0.2.5] - 2026-11-29
+### Fixed
+- Relation circles load their textures with the same names as the KO icons, including the bare filename in the GUI resource group, and retry if the texture is not ready yet.
+
+### Added
+- `highlight_mode` (`toggle` or `hold`, default `toggle`) so the highlight key can stay on after a press. It gates the KO markers, bounty symbols, character tint, and relation circles.
+
 ## [0.2.4] - 2026-11-29
 ### Added
 - Relation circles for conscious, on-screen characters while the highlight key is held. Squad is blue, enemies are red, allies are green, neutrals blend from red through yellow to green by faction relation, and faction diplomats are purple.

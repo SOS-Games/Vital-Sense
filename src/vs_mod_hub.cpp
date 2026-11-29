@@ -104,6 +104,8 @@ EMC_Result __cdecl GetTextSettingValue(void* user_data, char* out_value, uint32_
 EMC_Result __cdecl SetTextSettingValue(void* user_data, const char* value, char* err_buf, uint32_t err_buf_size);
 EMC_Result __cdecl GetRelationCircleStyleValue(void* user_data, int32_t* out_value);
 EMC_Result __cdecl SetRelationCircleStyleValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
+EMC_Result __cdecl GetHighlightModeValue(void* user_data, int32_t* out_value);
+EMC_Result __cdecl SetHighlightModeValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size);
 EMC_Result __cdecl RegisterModHubSettings(const EMC_HubApiV1* api, void* user_data);
 
 emc::ModHubClient g_modHubClient;
@@ -195,6 +197,8 @@ const int32_t kBountySymbolPositionBeforeStateIcon = 0;
 const int32_t kBountySymbolPositionBeforeStateText = 1;
 const int32_t kRelationCircleStyleFilled = 0;
 const int32_t kRelationCircleStyleRing = 1;
+const int32_t kHighlightModeToggle = 0;
+const int32_t kHighlightModeHold = 1;
 const uint32_t kHubShortTextMaxLength = 32u;
 const uint32_t kHubPathTextMaxLength = 128u;
 const char* kHubSectionCoreId = "core";
@@ -220,6 +224,11 @@ const EMC_SelectOptionV1 g_relationCircleStyleOptions[] = {
     { kRelationCircleStyleRing, "Ring" }
 };
 
+const EMC_SelectOptionV1 g_highlightModeOptions[] = {
+    { kHighlightModeToggle, "Toggle" },
+    { kHighlightModeHold, "Hold" }
+};
+
 HubSelectSettingDescriptor g_selectSettingDescriptors[] = {
     {
         "bounty_symbol_position",
@@ -238,6 +247,15 @@ HubSelectSettingDescriptor g_selectSettingDescriptors[] = {
         &PluginConfig::relationCircleFilled,
         g_relationCircleStyleOptions,
         static_cast<uint32_t>(VS_ARRAY_COUNT(g_relationCircleStyleOptions))
+    },
+    {
+        "highlight_mode",
+        "Highlight mode",
+        "Toggle the highlight on each key press, or show it only while the key is held",
+        "Toggle flips the markers and relation circles on each press. Hold shows them only while the key is down.",
+        &PluginConfig::highlightKeyToggle,
+        g_highlightModeOptions,
+        static_cast<uint32_t>(VS_ARRAY_COUNT(g_highlightModeOptions))
     }
 };
 
@@ -615,14 +633,26 @@ void InitializeSettingDefinitions()
     {
         const bool relationCircleStyle = g_selectSettingDescriptors[i].settingId != 0
             && std::strcmp(g_selectSettingDescriptors[i].settingId, "relation_circle_style") == 0;
+        const bool highlightMode = g_selectSettingDescriptors[i].settingId != 0
+            && std::strcmp(g_selectSettingDescriptors[i].settingId, "highlight_mode") == 0;
         g_selectSettingDefs[i].setting_id = g_selectSettingDescriptors[i].settingId;
         g_selectSettingDefs[i].label = g_selectSettingDescriptors[i].label;
         g_selectSettingDefs[i].description = g_selectSettingDescriptors[i].description;
         g_selectSettingDefs[i].user_data = &g_selectSettingDescriptors[i];
         g_selectSettingDefs[i].options = g_selectSettingDescriptors[i].options;
         g_selectSettingDefs[i].option_count = g_selectSettingDescriptors[i].optionCount;
-        g_selectSettingDefs[i].get_value = relationCircleStyle ? &GetRelationCircleStyleValue : &GetSelectSettingValue;
-        g_selectSettingDefs[i].set_value = relationCircleStyle ? &SetRelationCircleStyleValue : &SetSelectSettingValue;
+        g_selectSettingDefs[i].get_value = &GetSelectSettingValue;
+        g_selectSettingDefs[i].set_value = &SetSelectSettingValue;
+        if (relationCircleStyle)
+        {
+            g_selectSettingDefs[i].get_value = &GetRelationCircleStyleValue;
+            g_selectSettingDefs[i].set_value = &SetRelationCircleStyleValue;
+        }
+        else if (highlightMode)
+        {
+            g_selectSettingDefs[i].get_value = &GetHighlightModeValue;
+            g_selectSettingDefs[i].set_value = &SetHighlightModeValue;
+        }
 
         g_selectSettingDefsV2[i].setting_id = g_selectSettingDescriptors[i].settingId;
         g_selectSettingDefsV2[i].label = g_selectSettingDescriptors[i].label;
@@ -630,8 +660,18 @@ void InitializeSettingDefinitions()
         g_selectSettingDefsV2[i].user_data = &g_selectSettingDescriptors[i];
         g_selectSettingDefsV2[i].options = g_selectSettingDescriptors[i].options;
         g_selectSettingDefsV2[i].option_count = g_selectSettingDescriptors[i].optionCount;
-        g_selectSettingDefsV2[i].get_value = relationCircleStyle ? &GetRelationCircleStyleValue : &GetSelectSettingValue;
-        g_selectSettingDefsV2[i].set_value = relationCircleStyle ? &SetRelationCircleStyleValue : &SetSelectSettingValue;
+        g_selectSettingDefsV2[i].get_value = &GetSelectSettingValue;
+        g_selectSettingDefsV2[i].set_value = &SetSelectSettingValue;
+        if (relationCircleStyle)
+        {
+            g_selectSettingDefsV2[i].get_value = &GetRelationCircleStyleValue;
+            g_selectSettingDefsV2[i].set_value = &SetRelationCircleStyleValue;
+        }
+        else if (highlightMode)
+        {
+            g_selectSettingDefsV2[i].get_value = &GetHighlightModeValue;
+            g_selectSettingDefsV2[i].set_value = &SetHighlightModeValue;
+        }
         g_selectSettingDefsV2[i].hover_hint = g_selectSettingDescriptors[i].hoverHint;
     }
 
@@ -750,6 +790,7 @@ void InitializeSettingDefinitions()
     // Core section.
     SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_boolSettingDefs[0].setting_id, &g_boolSettingDefs[0], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_boolSettingDefsV2[0], kHubSectionCoreId, kHubSectionCoreLabel);
     SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_KEYBIND, g_keybindSettingDefs[0].setting_id, &g_keybindSettingDefs[0], emc::MOD_HUB_CLIENT_SETTING_KIND_KEYBIND_V2, &g_keybindSettingDefsV2[0], kHubSectionCoreId, kHubSectionCoreLabel);
+    SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_SELECT, g_selectSettingDefs[2].setting_id, &g_selectSettingDefs[2], emc::MOD_HUB_CLIENT_SETTING_KIND_SELECT_V2, &g_selectSettingDefsV2[2], kHubSectionCoreId, kHubSectionCoreLabel);
     SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_boolSettingDefs[1].setting_id, &g_boolSettingDefs[1], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_boolSettingDefsV2[1], kHubSectionCoreId, kHubSectionCoreLabel);
     SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_boolSettingDefs[2].setting_id, &g_boolSettingDefs[2], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_boolSettingDefsV2[2], kHubSectionCoreId, kHubSectionCoreLabel);
     SetHubRows(rowIndex++, emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL, g_boolSettingDefs[3].setting_id, &g_boolSettingDefs[3], emc::MOD_HUB_CLIENT_SETTING_KIND_BOOL_V2, &g_boolSettingDefsV2[3], kHubSectionCoreId, kHubSectionCoreLabel);
@@ -1064,6 +1105,51 @@ EMC_Result __cdecl SetColorSettingValue(void* user_data, const char* value, char
     PluginConfig updated = state.config;
     const float alpha = descriptor->preserveAlpha ? (state.config.*(descriptor->field)).alpha : 1.0f;
     updated.*(descriptor->field) = MyGUI::Colour(parsed.red, parsed.green, parsed.blue, alpha);
+    return ApplyHubConfigUpdate(updated, err_buf, err_buf_size);
+}
+
+EMC_Result __cdecl GetHighlightModeValue(void* user_data, int32_t* out_value)
+{
+    if (user_data == 0 || out_value == 0)
+    {
+        return EMC_ERR_INVALID_ARGUMENT;
+    }
+
+    const HubSelectSettingDescriptor* descriptor = static_cast<const HubSelectSettingDescriptor*>(user_data);
+    RuntimeStateView state = vs_runtime_state::GetRuntimeStateView();
+    return vs_mod_hub_helpers::GetBoolSelectionFieldValue(
+        &state.config,
+        out_value,
+        descriptor->field,
+        kHighlightModeHold,
+        kHighlightModeToggle);
+}
+
+EMC_Result __cdecl SetHighlightModeValue(void* user_data, int32_t value, char* err_buf, uint32_t err_buf_size)
+{
+    if (user_data == 0)
+    {
+        emc::consumer::WriteErrorMessage(err_buf, err_buf_size, "invalid_setting_context");
+        return EMC_ERR_INVALID_ARGUMENT;
+    }
+
+    const HubSelectSettingDescriptor* descriptor = static_cast<const HubSelectSettingDescriptor*>(user_data);
+    bool toggle = false;
+    const EMC_Result selectValidation = vs_mod_hub_helpers::NormalizeBoolSelectionValue(
+        value,
+        kHighlightModeHold,
+        kHighlightModeToggle,
+        &toggle,
+        err_buf,
+        err_buf_size);
+    if (selectValidation != EMC_OK)
+    {
+        return selectValidation;
+    }
+
+    RuntimeStateView state = vs_runtime_state::GetRuntimeStateView();
+    PluginConfig updated = state.config;
+    updated.*(descriptor->field) = toggle;
     return ApplyHubConfigUpdate(updated, err_buf, err_buf_size);
 }
 
